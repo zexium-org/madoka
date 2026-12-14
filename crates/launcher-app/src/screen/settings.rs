@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use iced::alignment::Vertical;
-use iced::widget::{column, row, scrollable};
-use iced::{Element, Length, Padding};
+use iced::widget::{column, container, row, scrollable};
+use iced::{Background, Border, Color, Element, Length, Padding};
 use iced_m3::theme::{Accent, ColorScheme, Mode, Theme};
 use iced_m3::widget::text_input::TextInput;
 use iced_m3::widget::{self as m3, Action, button, card, switch};
@@ -11,6 +11,7 @@ use rust_i18n::t;
 use crate::i18n::Locale;
 use crate::strings;
 use crate::style;
+use crate::theme_palette;
 
 const INPUT_PADDING: f32 = 12.0;
 const ENTRY_PADDING: [f32; 2] = [8.0, 16.0];
@@ -23,6 +24,9 @@ pub enum Message {
     DnsChanged(String),
     SaveDns,
     ThemeToggled,
+    ThemeColorChanged(String),
+    ThemeColorSelected(Option<String>),
+    SaveThemeColor,
     FontSelected(Option<String>),
     LocaleSelected(Locale),
     PortableToggled(bool),
@@ -44,6 +48,7 @@ pub enum UpdateState {
 pub struct Form {
     pub token: String,
     pub dns: String,
+    pub theme_color: String,
     pub font: Option<String>,
     pub fonts: Vec<String>,
     pub locale: Locale,
@@ -99,7 +104,12 @@ pub fn view<'a>(form: &'a Form, theme: &'a Theme, data_dir: &str) -> Element<'a,
     // Appearance Section
     let appearance_section = m3::card(
         card::Style::filled(theme),
-        column![dark_mode, font_picker(form, theme),].spacing(style::PADDING),
+        column![
+            dark_mode,
+            theme_color_picker(form, theme),
+            font_picker(form, theme),
+        ]
+        .spacing(style::PADDING),
     )
     .padding(style::PADDING)
     .width(Length::Fill);
@@ -205,6 +215,77 @@ pub fn view<'a>(form: &'a Form, theme: &'a Theme, data_dir: &str) -> Element<'a,
             .style(style::scroll(theme)),
     ]
     .spacing(style::GAP)
+    .into()
+}
+
+fn theme_color_picker<'a>(form: &'a Form, theme: &'a Theme) -> Element<'a, Message> {
+    let background = card::Style::filled(theme).container_color;
+    let current_rgb = theme_palette::parse_hex_color(&form.theme_color);
+    let presets: Vec<Element<'a, Message>> = theme_palette::PRESETS
+        .iter()
+        .map(|(key, hex)| {
+            let rgb = theme_palette::parse_hex_color(hex).unwrap_or([0x15, 0x58, 0xB0]);
+            let selected = current_rgb == Some(rgb);
+            let swatch = container(column![])
+                .width(Length::Fixed(14.0))
+                .height(Length::Fixed(14.0))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(Color::from_rgb8(rgb[0], rgb[1], rgb[2]))),
+                    border: Border::default().rounded(7.0),
+                    ..Default::default()
+                });
+            let color = style::tile_content(theme, selected);
+            let value = if *hex == theme_palette::DEFAULT_THEME_HEX {
+                None
+            } else {
+                Some((*hex).to_owned())
+            };
+            m3::card(
+                style::tile_card(theme, selected),
+                row![swatch, iced::widget::text(t!(*key)).size(12).color(color)]
+                    .spacing(6)
+                    .align_y(Vertical::Center),
+            )
+            .interaction(card::Interaction::Press(Some(Action::Direct(
+                Message::ThemeColorSelected(value),
+            ))))
+            .padding(Padding::from([4.0, 10.0]))
+            .into()
+        })
+        .collect();
+
+    let hex_input = TextInput::new("#1558B0", &form.theme_color, theme)
+        .with_label_text(strings::label("theme_color_hex"), background)
+        .on_input(Message::ThemeColorChanged)
+        .padding(INPUT_PADDING);
+
+    column![
+        row![
+            style::icon(style::icons::TUNE)
+                .size(18)
+                .color(theme.primary()),
+            style::label(theme, t!("theme_color")).size(14),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center),
+        row(presets).spacing(6).align_y(Vertical::Center),
+        row![
+            hex_input,
+            m3::button(
+                button::Style::filled(theme, Accent::Primary),
+                style::btn_content(style::icons::SAVE, t!("save")),
+            )
+            .on_press(Message::SaveThemeColor),
+            m3::button(
+                button::Style::tonal(theme, Accent::Primary),
+                style::btn_content(style::icons::REFRESH, t!("theme_color_reset")),
+            )
+            .on_press(Message::ThemeColorSelected(None)),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(8)
     .into()
 }
 

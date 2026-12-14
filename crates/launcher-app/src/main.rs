@@ -6,6 +6,7 @@ mod ops;
 mod screen;
 mod strings;
 mod style;
+mod theme_palette;
 
 use std::process::ExitCode;
 

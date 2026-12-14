@@ -210,6 +210,7 @@ pub struct Services {
     pub board: TaskBoard,
     root: PathBuf,
     theme: Option<String>,
+    theme_color: Option<String>,
     font: Option<String>,
     locale: Locale,
     dns_servers: Vec<IpAddr>,
@@ -232,6 +233,7 @@ impl Services {
         let token = config.github_token.filter(|token| !token.trim().is_empty());
         let config_has_token = token.is_some();
         let theme = config.theme;
+        let theme_color = config.theme_color;
         let font = config.font;
         let dns_servers = config.dns;
         let hide_deprecated_notice = config.hide_deprecated_notice;
@@ -250,6 +252,7 @@ impl Services {
             host: Host::current(),
             board: TaskBoard::default(),
             theme,
+            theme_color,
             font,
             locale,
             dns_servers,
@@ -307,6 +310,11 @@ impl Services {
         self.theme.as_deref()
     }
 
+    /// Custom primary theme color (`#RRGGBB`) stored in `config.toml`.
+    pub fn theme_color(&self) -> Option<&str> {
+        self.theme_color.as_deref()
+    }
+
     /// DNS servers stored in `config.toml`. Empty selects the built-in default.
     pub fn dns_servers(&self) -> &[IpAddr] {
         &self.dns_servers
@@ -360,6 +368,16 @@ impl Services {
         blocking(move || {
             let mut config = Config::load(&root)?;
             config.theme = Some(name);
+            config.save(&root)
+        })
+        .await
+    }
+
+    pub async fn save_theme_color(self, color: Option<String>) -> Result<(), OpError> {
+        let root = self.root.clone();
+        blocking(move || {
+            let mut config = Config::load(&root)?;
+            config.theme_color = color;
             config.save(&root)
         })
         .await

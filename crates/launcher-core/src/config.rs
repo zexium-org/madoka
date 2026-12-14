@@ -17,6 +17,9 @@ pub struct Config {
     /// Name of an `iced::Theme`, as printed by its `Display` implementation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    /// Custom primary theme color in `#RRGGBB` format. `None` selects the default Trust Blue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_color: Option<String>,
     /// Family name of the UI font. `None` selects the iced default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,

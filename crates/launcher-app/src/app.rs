@@ -121,6 +121,10 @@ impl App {
         let form = new_instance::Form::new(services.host);
         let settings = settings::Form {
             token: services.token().unwrap_or_default().to_owned(),
+            theme_color: services
+                .theme_color()
+                .unwrap_or(crate::theme_palette::DEFAULT_THEME_HEX)
+                .to_owned(),
             font: services.font_name().map(str::to_owned),
             fonts: Vec::new(),
             locale: services.locale(),
@@ -134,9 +138,10 @@ impl App {
                 .join(", "),
         };
         let hide_deprecated_notice = services.hides_deprecated_notice();
+        let theme = crate::theme_palette::theme_from_hex(mode, services.theme_color());
         let app = Self {
             services,
-            theme: Theme::default(mode),
+            theme,
             screen: Screen::Main,
             instances: Vec::new(),
             selected: None,
@@ -1198,6 +1203,41 @@ impl App {
                 })
             }
             M::ThemeToggled => self.update(Message::ThemeToggled),
+            M::ThemeColorChanged(value) => {
+                self.settings.theme_color = value;
+                Task::none()
+            }
+            M::ThemeColorSelected(color) => {
+                let hex = color
+                    .as_deref()
+                    .unwrap_or(crate::theme_palette::DEFAULT_THEME_HEX)
+                    .to_owned();
+                self.settings.theme_color = hex;
+                self.theme =
+                    crate::theme_palette::theme_from_hex(self.theme.mode, color.as_deref());
+                Task::perform(self.services.clone().save_theme_color(color), |result| {
+                    Message::Saved(result.map_err(|error| error.to_string()))
+                })
+            }
+            M::SaveThemeColor => {
+                let Some(rgb) = crate::theme_palette::parse_hex_color(&self.settings.theme_color)
+                else {
+                    self.notice = Some(t!("theme_color_invalid").into_owned());
+                    return Task::none();
+                };
+                let hex = crate::theme_palette::format_hex_color(rgb);
+                self.settings.theme_color.clone_from(&hex);
+                let stored = if hex.eq_ignore_ascii_case(crate::theme_palette::DEFAULT_THEME_HEX) {
+                    None
+                } else {
+                    Some(hex)
+                };
+                self.theme =
+                    crate::theme_palette::theme_from_hex(self.theme.mode, stored.as_deref());
+                Task::perform(self.services.clone().save_theme_color(stored), |result| {
+                    Message::Saved(result.map_err(|error| error.to_string()))
+                })
+            }
             M::FontSelected(name) => {
                 self.settings.font.clone_from(&name);
                 self.notice = Some(t!("font_restart").into_owned());
