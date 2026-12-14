@@ -3299,7 +3299,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-app"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "embed-resource",
  "fontdb 0.24.0",
@@ -3328,7 +3328,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-browser"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "tao",
  "wry",
@@ -3336,7 +3336,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "directories",
@@ -3361,7 +3361,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-macos"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -3369,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-providers"
-version = "0.5.5"
+version = "0.6.0"
 dependencies = [
  "hickory-resolver",
  "launcher-core",

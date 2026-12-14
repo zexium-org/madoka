@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use launcher_core::{
@@ -83,6 +84,7 @@ pub fn parse_ymm4_catalog(bytes: &[u8]) -> Result<Vec<Package>, ProviderError> {
         return Err(shape_changed("no entries"));
     }
     let mut packages = Vec::new();
+    let mut seen = HashSet::new();
     for entry in entries.into_iter().filter(|entry| entry.is_enabled) {
         let page_url = Url::parse(&entry.url)
             .map_err(|_| shape_changed(format!("invalid url: {}", entry.url)))?;
@@ -93,6 +95,9 @@ pub fn parse_ymm4_catalog(bytes: &[u8]) -> Result<Vec<Package>, ProviderError> {
             ),
             None => (page_url.to_string(), PackageSource::Web(page_url.clone())),
         };
+        if !seen.insert(id.clone()) {
+            continue;
+        }
         packages.push(Package {
             id,
             name: entry.name,
