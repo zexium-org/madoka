@@ -447,15 +447,15 @@ fn kind_entry<'a>(theme: &Theme, kind: Kind, current: Kind, host: Host) -> Eleme
     let label = strings::kind_label(kind);
     let (interaction, badge) = match availability(kind, host) {
         Availability::Available => (
-            card::Interaction::Press(Action::Direct(Message::KindSelected(kind))),
+            card::Interaction::Press(Some(Action::Direct(Message::KindSelected(kind)))),
             None,
         ),
         Availability::UnsupportedHost => (
-            card::Interaction::Disabled,
+            card::Interaction::Press(None),
             Some((strings::unsupported_host_badge(host), Tone::Error)),
         ),
         Availability::NoProvider => (
-            card::Interaction::Disabled,
+            card::Interaction::Press(None),
             Some((t!("planned").into_owned(), Tone::Tertiary)),
         ),
     };
@@ -598,9 +598,9 @@ fn version_picker<'a>(
                     .spacing(8)
                     .align_y(Vertical::Center),
                 )
-                .interaction(card::Interaction::Press(Action::Direct(select(
+                .interaction(card::Interaction::Press(Some(Action::Direct(select(
                     choice.clone(),
-                ))))
+                )))))
                 .padding(Padding::from(ENTRY_PADDING))
                 .width(Length::Fill)
                 .into()

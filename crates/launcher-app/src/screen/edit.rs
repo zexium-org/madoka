@@ -672,9 +672,9 @@ fn tab_entry<'a>(
         .spacing(10)
         .align_y(Vertical::Center),
     )
-    .interaction(card::Interaction::Press(Action::Direct(
+    .interaction(card::Interaction::Press(Some(Action::Direct(
         Message::TabSelected(tab),
-    )))
+    ))))
     .padding(Padding::from(ENTRY_PADDING))
     .width(Length::Fill)
     .into()
@@ -1013,9 +1013,9 @@ fn sort_and_filter_bar<'a>(theme: &Theme, state: &State) -> Element<'a, Message>
             style::tile_card(theme, active),
             text(label).size(12).color(color),
         )
-        .interaction(card::Interaction::Press(Action::Direct(
+        .interaction(card::Interaction::Press(Some(Action::Direct(
             Message::StatusFilterChanged(filter),
-        )))
+        ))))
         .padding(Padding::from([4.0, 10.0]))
         .into()
     };
@@ -1027,9 +1027,9 @@ fn sort_and_filter_bar<'a>(theme: &Theme, state: &State) -> Element<'a, Message>
             style::tile_card(theme, active),
             text(label).size(12).color(color),
         )
-        .interaction(card::Interaction::Press(Action::Direct(
+        .interaction(card::Interaction::Press(Some(Action::Direct(
             Message::SortOrderChanged(order),
-        )))
+        ))))
         .padding(Padding::from([4.0, 10.0]))
         .into()
     };
@@ -1084,7 +1084,7 @@ fn tag_bar<'a>(theme: &Theme, tags: &[&str], selected: &BTreeSet<String>) -> Ele
             .spacing(4)
             .align_y(Vertical::Center),
         )
-        .interaction(card::Interaction::Press(Action::Direct(message)))
+        .interaction(card::Interaction::Press(Some(Action::Direct(message))))
         .padding(Padding::from([3.0, 8.0]))
         .into()
     };
@@ -1136,9 +1136,9 @@ fn category_bar<'a>(
             .spacing(6)
             .align_y(Vertical::Center),
         )
-        .interaction(card::Interaction::Press(Action::Direct(
+        .interaction(card::Interaction::Press(Some(Action::Direct(
             Message::CategorySelected(value),
-        )))
+        ))))
         .padding(Padding::from([4.0, 12.0]))
         .into()
     };

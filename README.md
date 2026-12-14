@@ -23,7 +23,7 @@ Madoka Launcher は完全無料・自由・オープンソースです。広告�
 
 # ダウンロード・インストール
 
-[madoka.taisho-guy.org](https://launcher.taisho-guy.org) から Madoka Launcher を入手できます。
+[zexium.org](https://zexium.org/madoka) から Madoka Launcher を入手できます。
 
 Windows、Linux 及び macOS に対応しています。macOS では Freya NLE と MacUtl（Apple Silicon 限定）を管理できます。
 

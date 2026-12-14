@@ -17,5 +17,5 @@ name = "Madoka-Browser"
 path = "src/main.rs"
 
 [dependencies]
-tao = "0.37"
-wry = "0.57"
+tao = "0.38"
+wry = "0.58"

@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg::{Options, Tree};
+use resvg::usvg::{Options, Resolvers, Tree};
 
 const SOURCE: &str = "../../assets/Madoka.svg";
 const WINDOW_ICON_SIDE: u16 = 256;
@@ -35,7 +35,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out = required_path("OUT_DIR")?;
     let svg = context("read assets/Madoka.svg", fs::read(manifest.join(SOURCE)))?;
     let options = Options::default();
-    let tree = context("parse assets/Madoka.svg", Tree::from_data(&svg, &options))?;
+    let tree = context(
+        "parse assets/Madoka.svg",
+        Tree::from_data(&svg, &options, &Resolvers::default()),
+    )?;
     let icon = render(&tree, WINDOW_ICON_SIDE)?;
     context(
         "write icon.rgba",

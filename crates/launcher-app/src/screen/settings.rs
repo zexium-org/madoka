@@ -90,7 +90,8 @@ pub fn view<'a>(form: &'a Form, theme: &'a Theme, data_dir: &str) -> Element<'a,
         .spacing(8)
         .align_y(Vertical::Center)
         .width(Length::Fill),
-        switch(theme, theme.mode == Mode::Dark).on_toggle(Message::ThemeToggled),
+        switch(switch::Style::new(theme), theme.mode == Mode::Dark)
+            .on_toggle(Message::ThemeToggled),
     ]
     .spacing(8)
     .align_y(Vertical::Center);
@@ -115,7 +116,8 @@ pub fn view<'a>(form: &'a Form, theme: &'a Theme, data_dir: &str) -> Element<'a,
             .spacing(8)
             .align_y(Vertical::Center)
             .width(Length::Fill),
-            switch(theme, form.portable).on_toggle(Message::PortableToggled(!form.portable)),
+            switch(switch::Style::new(theme), form.portable)
+                .on_toggle(Message::PortableToggled(!form.portable)),
         ]
         .spacing(8)
         .align_y(Vertical::Center)
@@ -229,9 +231,9 @@ fn font_picker<'a>(form: &'a Form, theme: &'a Theme) -> Element<'a, Message> {
             .spacing(8)
             .align_y(Vertical::Center),
         )
-        .interaction(card::Interaction::Press(Action::Direct(
+        .interaction(card::Interaction::Press(Some(Action::Direct(
             Message::FontSelected(value.map(str::to_owned)),
-        )))
+        ))))
         .padding(Padding::from(ENTRY_PADDING))
         .width(Length::Fill)
         .into()
@@ -342,9 +344,9 @@ fn locale_selector<'a>(form: &'a Form, theme: &'a Theme) -> Element<'a, Message>
                 style::tile_card(theme, selected),
                 iced::widget::text(locale.label()).size(12).color(color),
             )
-            .interaction(card::Interaction::Press(Action::Direct(
+            .interaction(card::Interaction::Press(Some(Action::Direct(
                 Message::LocaleSelected(locale),
-            )))
+            ))))
             .padding(Padding::from([4.0, 10.0]))
             .into()
         })

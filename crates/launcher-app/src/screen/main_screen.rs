@@ -252,8 +252,8 @@ fn tile(theme: &Theme, instance: &Instance, selected: bool) -> Ui {
 
     let content = column![top_row, info, launch_btn].spacing(10);
     let tile = m3::card(style::tile_card(theme, selected), content)
-        .interaction(card::Interaction::Press(Action::Direct(Message::Select(
-            config.id,
+        .interaction(card::Interaction::Press(Some(Action::Direct(
+            Message::Select(config.id),
         ))))
         .padding(TILE_PADDING)
         .width(Length::Fixed(TILE_WIDTH));

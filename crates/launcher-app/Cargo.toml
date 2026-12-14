@@ -41,7 +41,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 launcher-macos = { path = "../launcher-macos" }
 
 [build-dependencies]
-resvg = { version = "0.50", default-features = false }
+resvg = { version = "0.51", default-features = false }
 embed-resource = "3"
 
 [dev-dependencies]
