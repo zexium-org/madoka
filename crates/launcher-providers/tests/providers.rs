@@ -248,10 +248,23 @@ fn catalog_hides_disabled_entries_and_enables_by_default() {
 }
 
 #[test]
+fn catalog_keeps_the_first_entry_of_a_duplicate_id() {
+    let yaml = [
+        index_entry("a", "first", "https://github.com/o/r", ""),
+        index_entry("a", "second", "https://github.com/o/r/", ""),
+    ]
+    .concat();
+    let packages = parse_ymm4_catalog(yaml.as_bytes()).unwrap();
+
+    let names: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["first"]);
+}
+
+#[test]
 fn catalog_classifies_source_by_url_shape() {
     let cases = [
         ("https://github.com/o/r", Some(("o", "r"))),
-        ("https://github.com/o/r/", Some(("o", "r"))),
+        ("https://github.com/o/s/", Some(("o", "s"))),
         ("https://github.com/o/r/tree/main", None),
         ("https://github.com/o", None),
         ("https://www.github.com/o/r", None),
