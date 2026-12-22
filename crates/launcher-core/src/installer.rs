@@ -8,8 +8,12 @@ use uuid::Uuid;
 use xxhash_rust::xxh3::xxh3_64;
 
 use crate::archive::{Archive, Created, Layout};
+#[cfg(unix)]
+use crate::bundle::executable_dir;
 use crate::bundle::{bundle_root, is_bundle_dir};
 use crate::model::ensure_single_component;
+#[cfg(unix)]
+use crate::runner::ensure_executable;
 use crate::sign::ensure_signed;
 use crate::stage::{self, Roots};
 use crate::swap::Swap;
@@ -527,9 +531,26 @@ fn sign_installed(kind: Kind, app_dir: &Path) -> Result<(), Error> {
         return Ok(());
     }
     match install_root(kind, app_dir).map(|root| app_dir.join(root)) {
-        Some(bundle) if is_bundle_dir(&bundle) => ensure_signed(&bundle),
+        Some(bundle) if is_bundle_dir(&bundle) => {
+            #[cfg(unix)]
+            if kind == Kind::Zerium {
+                mark_programs(&bundle)?;
+            }
+            ensure_signed(&bundle)
+        }
         _ => Ok(()),
     }
+}
+
+/// Velopack packages record no Unix mode. Every file of `Contents/MacOS` is a program,
+/// including the helpers that the editor starts itself.
+#[cfg(unix)]
+fn mark_programs(bundle: &Path) -> Result<(), Error> {
+    let dir = executable_dir(bundle);
+    for entry in fs::read_dir(&dir).map_err(|e| Error::io(&dir, e))? {
+        ensure_executable(&entry.map_err(|e| Error::io(&dir, e))?.path())?;
+    }
+    Ok(())
 }
 
 /// Verifies `checks` against the app files. `AviUtl2` gets `data/` beside the executable,

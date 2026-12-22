@@ -60,9 +60,6 @@ const VELOPACK_UPDATER_FILES: [&str; 4] = [
     "sq.version.__symlink",
 ];
 const VELOPACK_STUB_SUFFIX: &str = "_ExecutionStub.exe";
-/// Every file of this directory of an `.app` bundle is a program.
-#[cfg(unix)]
-const BUNDLE_EXECUTABLE_DIR: &str = "Contents/MacOS/";
 const LINK_TARGET_LIMIT: u64 = 4096;
 const JUNK_NAMES: [&str; 2] = ["__MACOSX", ".DS_Store"];
 const APPLE_DOUBLE_PREFIX: &str = "._";
@@ -283,14 +280,7 @@ fn write_zip(
         let mut out = create_file(&target, created)?;
         io::copy(&mut source, &mut out).map_err(|e| Error::io(&target, e))?;
         #[cfg(unix)]
-        set_mode(
-            &target,
-            if is_bundle_program(&entry.rel) {
-                Some(0o755)
-            } else {
-                source.unix_mode()
-            },
-        )?;
+        set_mode(&target, source.unix_mode())?;
     }
     Ok(())
 }
@@ -358,13 +348,6 @@ fn velopack_app(entries: Vec<Entry>, root: &str) -> Vec<Entry> {
             Some(entry)
         })
         .collect()
-}
-
-/// `true` for a program of an `.app` bundle. Velopack packages record no Unix mode,
-/// so the location alone tells that the file needs the executable bits.
-#[cfg(unix)]
-fn is_bundle_program(rel: &str) -> bool {
-    rel.contains(BUNDLE_EXECUTABLE_DIR)
 }
 
 /// Metadata that macOS archivers add: `__MACOSX/`, `.DS_Store`, and `AppleDouble` `._*` files.

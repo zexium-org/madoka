@@ -35,7 +35,8 @@ fn idle_instance_is_not_running() {
 fn process_started_from_instance_dir_counts_as_running() {
     let root = TempDir::new().unwrap();
     let instance = instance(&root);
-    let copy = instance.app_dir().join("sleeper");
+    // The copy keeps the name `sleep`: a multi-call coreutils selects the applet by that name.
+    let copy = instance.app_dir().join("sleep");
     std::fs::copy("/bin/sleep", &copy).unwrap();
     let mut child = std::process::Command::new(&copy).arg("30").spawn().unwrap();
     let running = is_instance_running(&instance);
