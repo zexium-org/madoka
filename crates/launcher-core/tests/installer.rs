@@ -1066,7 +1066,9 @@ async fn install_app_skips_macos_archive_metadata() {
     let files = all_files(&f.instance.app_dir());
     assert_eq!(
         files,
-        [f.instance.app_dir().join("X.app/Contents/Resources/freya-nle")]
+        [f.instance
+            .app_dir()
+            .join("X.app/Contents/Resources/freya-nle")]
     );
 }
 
