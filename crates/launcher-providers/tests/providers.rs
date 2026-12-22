@@ -14,7 +14,7 @@ use launcher_core::{
 };
 use launcher_providers::{
     FreyaProvider, Http, HttpError, MacutlProvider, NeoutlProvider, Provider, ProviderError,
-    Ymm4Provider, parse_ymm4_catalog,
+    Ymm4Provider, ZeriumProvider, parse_ymm4_catalog,
 };
 use serde_json::{Value, json};
 use url::Url;
@@ -25,6 +25,8 @@ const NEOUTL_RELEASES_URL: &str =
     "https://codeberg.org/api/v1/repos/TeamNeoUtl/NeoUtl/releases?limit=50";
 const MACUTL_RELEASES_URL: &str =
     "https://api.github.com/repos/Ren9618/MacUtl/releases?per_page=30";
+const ZERIUM_RELEASES_URL: &str =
+    "https://api.github.com/repos/1Step621/zerium/releases?per_page=30";
 const FREYA_RELEASES_URL: &str =
     "https://api.github.com/repos/GT-610/freya-nle/releases?per_page=30";
 const YMM4_INDEX_URL: &str = "https://manjubox.net/ymm4plugins.yml";
@@ -153,6 +155,13 @@ fn neoutl(releases: Vec<Value>) -> NeoutlProvider<FixtureHttp> {
 fn macutl(releases: Vec<Value>) -> MacutlProvider<FixtureHttp> {
     MacutlProvider::new(FixtureHttp::new(vec![(
         MACUTL_RELEASES_URL,
+        releases_body(releases),
+    )]))
+}
+
+fn zerium(releases: Vec<Value>) -> ZeriumProvider<FixtureHttp> {
+    ZeriumProvider::new(FixtureHttp::new(vec![(
+        ZERIUM_RELEASES_URL,
         releases_body(releases),
     )]))
 }
@@ -609,6 +618,38 @@ async fn macutl_is_unavailable_outside_apple_silicon() {
             })
         ));
     }
+}
+
+#[tokio::test]
+async fn zerium_takes_the_portable_asset_of_each_host() {
+    let windows = "zerium-0.6.1-win-x86_64-full.nupkg";
+    let macos = "zerium-0.6.1-osx-aarch64-full.nupkg";
+    let linux = "zerium-linux-x86_64.AppImage";
+    let provider = zerium(vec![release(
+        "v0.6.1",
+        vec![
+            asset("zerium-0.6.1-win-x86_64-delta.nupkg"),
+            asset("zerium-win-x86_64.msi"),
+            asset("zerium-osx-aarch64-Setup.pkg"),
+            asset(windows),
+            asset(macos),
+            asset(linux),
+        ],
+    )]);
+    let versions = provider.app_versions().await.unwrap();
+
+    assert_eq!(names(&versions[0].artifacts), [windows, macos, linux]);
+    for (selection, expected) in [(WINDOWS, windows), (MACOS_ARM64, macos), (LINUX, linux)] {
+        let planned = provider.plan_install_app(&versions[0], selection).unwrap();
+        assert_eq!(names(&planned), [expected]);
+    }
+    assert!(matches!(
+        provider.plan_install_app(&versions[0], MACOS_X86_64),
+        Err(ProviderError::UnsupportedHost {
+            kind: Kind::Zerium,
+            ..
+        })
+    ));
 }
 
 #[tokio::test]

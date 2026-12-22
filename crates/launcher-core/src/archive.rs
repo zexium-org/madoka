@@ -14,6 +14,10 @@ pub enum Layout {
     Tree,
     /// Like `Tree`. When one directory holds every entry, that directory is dropped from the paths.
     TreeWithoutRoot,
+    /// Velopack full package. Only the entries below `lib/app/` are kept, under `root`
+    /// (empty for the destination itself). The files of the Velopack updater are dropped,
+    /// so the installed app keeps the version that the instance records.
+    Velopack { root: &'static str },
 }
 
 struct Entry {
@@ -47,6 +51,18 @@ const ZSTD_MAGIC: [u8; MAGIC_LEN] = [0x28, 0xB5, 0x2F, 0xFD];
 const ELF_MAGIC: [u8; MAGIC_LEN] = [0x7F, b'E', b'L', b'F'];
 /// Mach-O 64-bit little endian, and the universal (fat) binary.
 const MACHO_MAGICS: [[u8; MAGIC_LEN]; 2] = [[0xCF, 0xFA, 0xED, 0xFE], [0xCA, 0xFE, 0xBA, 0xBE]];
+const VELOPACK_APP_DIR: &str = "lib/app/";
+/// Updater, its manifest, and the launch stub. Velopack treats an app without them as not installed.
+const VELOPACK_UPDATER_FILES: [&str; 4] = [
+    "Squirrel.exe",
+    "UpdateMac",
+    "sq.version",
+    "sq.version.__symlink",
+];
+const VELOPACK_STUB_SUFFIX: &str = "_ExecutionStub.exe";
+/// Every file of this directory of an `.app` bundle is a program.
+#[cfg(unix)]
+const BUNDLE_EXECUTABLE_DIR: &str = "Contents/MacOS/";
 const LINK_TARGET_LIMIT: u64 = 4096;
 const JUNK_NAMES: [&str; 2] = ["__MACOSX", ".DS_Store"];
 const APPLE_DOUBLE_PREFIX: &str = "._";
@@ -189,8 +205,10 @@ impl Archive {
     }
 
     fn new(path: &Path, source: Source, mut entries: Vec<Entry>, layout: Layout) -> Self {
-        if layout == Layout::TreeWithoutRoot {
-            strip_common_root(&mut entries);
+        match layout {
+            Layout::Tree => {}
+            Layout::TreeWithoutRoot => strip_common_root(&mut entries),
+            Layout::Velopack { root } => entries = velopack_app(entries, root),
         }
         Self {
             path: path.to_owned(),
@@ -265,7 +283,14 @@ fn write_zip(
         let mut out = create_file(&target, created)?;
         io::copy(&mut source, &mut out).map_err(|e| Error::io(&target, e))?;
         #[cfg(unix)]
-        set_mode(&target, source.unix_mode())?;
+        set_mode(
+            &target,
+            if is_bundle_program(&entry.rel) {
+                Some(0o755)
+            } else {
+                source.unix_mode()
+            },
+        )?;
     }
     Ok(())
 }
@@ -317,6 +342,29 @@ fn write_single(
         set_mode(&target, Some(0o755))?;
     }
     Ok(())
+}
+
+/// Entries of the app inside a Velopack package, moved below `root`.
+fn velopack_app(entries: Vec<Entry>, root: &str) -> Vec<Entry> {
+    entries
+        .into_iter()
+        .filter_map(|mut entry| {
+            let rel = entry.rel.strip_prefix(VELOPACK_APP_DIR)?;
+            let name = rel.rsplit('/').next().unwrap_or(rel);
+            if VELOPACK_UPDATER_FILES.contains(&name) || name.ends_with(VELOPACK_STUB_SUFFIX) {
+                return None;
+            }
+            entry.rel = Path::new(root).join(rel).to_string_lossy().into_owned();
+            Some(entry)
+        })
+        .collect()
+}
+
+/// `true` for a program of an `.app` bundle. Velopack packages record no Unix mode,
+/// so the location alone tells that the file needs the executable bits.
+#[cfg(unix)]
+fn is_bundle_program(rel: &str) -> bool {
+    rel.contains(BUNDLE_EXECUTABLE_DIR)
 }
 
 /// Metadata that macOS archivers add: `__MACOSX/`, `.DS_Store`, and `AppleDouble` `._*` files.

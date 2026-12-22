@@ -2,7 +2,7 @@
 
 # Madoka Launcher とは
 
-ゆっくりMovieMaker 4（YMM4） / AviUtl（ExEdit0 / ExEdit2） 専用の、バージョン・プラグイン・インスタンス管理アプリです。
+ゆっくりMovieMaker 4（YMM4） / AviUtl（ExEdit0 / ExEdit2） / NeoUtl / Freya NLE / MacUtl / Zerium 専用の、バージョン・プラグイン・インスタンス管理アプリです。
 
 動画編集ソフト本体及び拡張プラグインのダウンロードと整理を簡単に行えます。
 
@@ -15,17 +15,19 @@ Madoka Launcher は完全無料・自由・オープンソースです。広告�
 
 # 対応ソフト
 
-| | YMM4 | YMM4 Lite | ExEdit0 | ExEdit2 | NeoUtl | Freya NLE | MacUtl |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **バージョン管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
-| **インスタンス管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
-| **プラグイン管理** | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[apm-data](https://github.com/team-apm/apm-data) 参照） | ✅️（[aviutl2-catalog-data](https://github.com/Neosku/aviutl2-catalog-data) 参照） | ❌️ | ❌️ | ❌️ |
+| | YMM4 | YMM4 Lite | ExEdit0 | ExEdit2 | NeoUtl | Freya NLE | MacUtl | Zerium |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **バージョン管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
+| **インスタンス管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
+| **プラグイン管理** | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[apm-data](https://github.com/team-apm/apm-data) 参照） | ✅️（[aviutl2-catalog-data](https://github.com/Neosku/aviutl2-catalog-data) 参照） | ❌️ | ❌️ | ❌️ | ❌️ |
 
 # ダウンロード・インストール
 
 [zexium.org](https://zexium.org/madoka) から Madoka Launcher を入手できます。
 
-Windows、Linux 及び macOS に対応しています。macOS では Freya NLE と MacUtl（Apple Silicon 限定）を管理できます。
+Windows、Linux 及び macOS に対応しています。macOS では Freya NLE、MacUtl（Apple Silicon 限定）、Zerium（Apple Silicon 限定）を管理できます。
+
+Linux の Zerium は AppImage 内蔵の自動更新が有効なため、起動後に記録上の版より新しくなる場合があります。
 
 # ビルド
 
@@ -69,7 +71,7 @@ Windows、Linux 及び macOS に対応しています。macOS では Freya NLE �
 
 Madoka Launcher は現在、Wine 等の互換レイヤーや QEMU 等のエミュレーターによる Windows 以外の OS における Windows 専用のソフトウェアを動作させる機能は搭載しておりません。
 
-NeoUtl は Linux に、Freya NLE は Linux と macOS に、MacUtl は macOS に対応していますから、これらをご活用下さい。
+NeoUtl は Linux に、Freya NLE と Zerium は Linux と macOS に、MacUtl は macOS に対応していますから、これらをご活用下さい。
 
 </details>
 
@@ -82,6 +84,7 @@ NeoUtl は Linux に、Freya NLE は Linux と macOS に、MacUtl は macOS に�
 | YMM4 及び YMM4 Lite | 饅頭遣いのおもちゃ箱、GitHub 上のリポジトリ |
 | NeoUtl | Codeberg 上のリポジトリ |
 | Freya NLE | GitHub 上のリポジトリ |
+| Zerium | GitHub 上のリポジトリ |
 
 AviUtl 本体と ExEdit0 の版の一覧は、AviUtlのお部屋の履歴ページのみから作成します。AviUtl Package Manager 提供のリポジトリは、アーカイブとファイルのハッシュ、及びプラグインの一覧に使用します。
 

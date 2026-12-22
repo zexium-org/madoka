@@ -105,7 +105,7 @@ pub const fn kind_icon(kind: Kind) -> &'static str {
         Kind::Aviutl | Kind::Aviutl2 => icons::MOVIE,
         Kind::Ymm4 => icons::VIDEOCAM,
         Kind::Neoutl | Kind::Macutl => icons::LAYERS,
-        Kind::Freya => icons::PLAY_CIRCLE,
+        Kind::Freya | Kind::Zerium => icons::PLAY_CIRCLE,
     }
 }
 
@@ -126,7 +126,7 @@ pub const fn kind_tone(kind: Kind) -> Tone {
     match kind {
         Kind::Ymm4 => Tone::Tertiary,
         Kind::Neoutl | Kind::Macutl => Tone::Primary,
-        Kind::Freya | Kind::Aviutl | Kind::Aviutl2 => Tone::Secondary,
+        Kind::Freya | Kind::Zerium | Kind::Aviutl | Kind::Aviutl2 => Tone::Secondary,
     }
 }
 

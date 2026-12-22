@@ -488,12 +488,18 @@ impl<F: Fetcher> Installer<F> {
     }
 }
 
-/// `AviUtl` archives lose the directory that holds every entry.
+/// `AviUtl` archives lose the directory that holds every entry. `Zerium` ships Velopack packages,
+/// whose macOS content is the inside of the `.app` bundle.
 const fn layout_of(kind: Kind) -> Layout {
-    if matches!(kind, Kind::Aviutl) {
-        Layout::TreeWithoutRoot
-    } else {
-        Layout::Tree
+    match kind {
+        Kind::Aviutl => Layout::TreeWithoutRoot,
+        Kind::Zerium => Layout::Velopack {
+            root: match executable_host(kind) {
+                Host::MacOs => "Zerium.app",
+                Host::Windows | Host::Linux => "",
+            },
+        },
+        Kind::Aviutl2 | Kind::Ymm4 | Kind::Neoutl | Kind::Freya | Kind::Macutl => Layout::Tree,
     }
 }
 
