@@ -225,7 +225,8 @@ async fn install_app_takes_the_app_of_a_velopack_package() {
     let f = fixture(Kind::Zerium);
     let bytes = zip_bytes(&[
         ("zerium.nuspec", b"spec"),
-        ("lib/app/Contents/MacOS/tool", b"exe"),
+        ("lib/app/Contents/MacOS/zerium", b"exe"),
+        ("lib/app/zerium.exe", b"exe"),
         ("lib/app/Contents/MacOS/UpdateMac", b"updater"),
         ("lib/app/Contents/MacOS/sq.version.__symlink", b"link"),
         ("lib/app/Squirrel.exe", b"updater"),
@@ -247,7 +248,10 @@ async fn install_app_takes_the_app_of_a_velopack_package() {
     } else {
         app.clone()
     };
-    assert_eq!(all_files(&app), [root.join("Contents/MacOS/tool")]);
+    assert_eq!(
+        all_files(&app),
+        [root.join("Contents/MacOS/zerium"), root.join("zerium.exe"),]
+    );
 }
 
 #[tokio::test]
@@ -266,7 +270,12 @@ async fn install_app_stores_the_zerium_appimage_as_the_executable() {
         .unwrap();
 
     let files = all_files(&f.instance.app_dir());
-    assert_eq!(files, [f.instance.app_dir().join("zerium")]);
+    let stored = if cfg!(windows) {
+        "zerium.exe"
+    } else {
+        "zerium"
+    };
+    assert_eq!(files, [f.instance.app_dir().join(stored)]);
     assert_eq!(fs::read(&files[0]).unwrap(), bytes);
 }
 
@@ -288,6 +297,7 @@ async fn install_app_extracts_gzip_tar() {
     let f = fixture_on(Kind::Svvm, Host::Linux);
     let bytes = tar_gz_bytes(&[
         ("SVVM-0.3.0-linux-x86_64/svvm", b"exe", 0o755),
+        ("SVVM-0.3.0-linux-x86_64/svvm.exe", b"exe", 0o755),
         ("SVVM-0.3.0-linux-x86_64/README.md", b"doc", 0o644),
     ]);
     f.installer.fetcher().set(bytes.clone());
@@ -609,7 +619,7 @@ impl ProgressSink for Recorder {
 #[tokio::test]
 async fn install_app_forwards_download_progress() {
     let f = fixture(Kind::Ymm4);
-    let bytes = zip_bytes(&[("a.txt", b"a")]);
+    let bytes = zip_bytes(&[("a.txt", b"a"), ("YukkuriMovieMaker.exe", b"exe")]);
     f.installer.fetcher().set(bytes.clone());
     let recorder = Recorder::default();
     f.installer
@@ -693,6 +703,8 @@ async fn install_app_keeps_executable_bits_from_the_zip() {
 
     let f = fixture(Kind::Neoutl);
     let bytes = zip_with_modes(&[
+        ("NeoUtl", b"bin", 0o755),
+        ("NeoUtl.exe", b"bin", 0o755),
         ("run", b"#!/bin/sh\n", 0o755),
         ("lib/helper", b"bin", 0o700),
         ("data.txt", b"text", 0o644),
@@ -722,7 +734,7 @@ async fn install_app_without_zip_modes_leaves_files_non_executable() {
     use std::os::unix::fs::PermissionsExt;
 
     let f = fixture(Kind::Neoutl);
-    let bytes = zip_bytes(&[("NeoUtl", b"bin")]);
+    let bytes = zip_bytes(&[("NeoUtl", b"bin"), ("NeoUtl.exe", b"bin")]);
     f.installer.fetcher().set(bytes.clone());
     f.installer
         .install_app(
@@ -999,7 +1011,11 @@ async fn install_freya_app(f: &Fixture, name: &str, bytes: &[u8]) -> Result<(), 
 #[tokio::test]
 async fn install_app_extracts_tar_zst_tree() {
     let f = fixture(Kind::Freya);
-    let bytes = tar_zst_bytes(&[("freya-nle", b"bin", 0o755), ("lib/x.so", b"so", 0o644)]);
+    let bytes = tar_zst_bytes(&[
+        ("freya-nle", b"bin", 0o755),
+        ("freya-nle.exe", b"bin", 0o755),
+        ("lib/x.so", b"so", 0o644),
+    ]);
     install_freya_app(&f, "app.tar.zst", &bytes).await.unwrap();
 
     let app = f.instance.app_dir();
@@ -1013,7 +1029,11 @@ async fn install_app_keeps_executable_bits_from_the_tar() {
     use std::os::unix::fs::PermissionsExt;
 
     let f = fixture(Kind::Freya);
-    let bytes = tar_zst_bytes(&[("freya-nle", b"bin", 0o750), ("lib/x.so", b"so", 0o600)]);
+    let bytes = tar_zst_bytes(&[
+        ("freya-nle", b"bin", 0o750),
+        ("freya-nle.exe", b"bin", 0o750),
+        ("lib/x.so", b"so", 0o600),
+    ]);
     install_freya_app(&f, "app.tar.zst", &bytes).await.unwrap();
 
     let app = f.instance.app_dir();
@@ -1048,7 +1068,12 @@ async fn install_app_stores_an_executable_download_under_the_executable_name() {
         .unwrap();
 
     let files = all_files(&f.instance.app_dir());
-    assert_eq!(files, [f.instance.app_dir().join("freya-nle")]);
+    let stored = if cfg!(windows) {
+        "freya-nle.exe"
+    } else {
+        "freya-nle"
+    };
+    assert_eq!(files, [f.instance.app_dir().join(stored)]);
     assert_eq!(fs::read(&files[0]).unwrap(), bytes);
 }
 
@@ -1081,6 +1106,12 @@ fn app_zip_with_link(link: &str, target: &str) -> Vec<u8> {
     writer
         .add_symlink(link, target, SimpleFileOptions::default())
         .unwrap();
+    for name in ["freya-nle", "freya-nle.exe"] {
+        writer
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"exe").unwrap();
+    }
     writer.finish().unwrap().into_inner()
 }
 
@@ -1126,6 +1157,8 @@ async fn install_app_skips_macos_archive_metadata() {
     let f = fixture(Kind::Freya);
     // `Resources`, not `MacOS`: macOS signs a bundle that has an executable, and this one is fake.
     let bytes = zip_bytes(&[
+        ("freya-nle", b"exe"),
+        ("freya-nle.exe", b"exe"),
         ("X.app/Contents/Resources/freya-nle", b"exe"),
         ("X.app/Contents/Resources/._freya-nle", b"apple double"),
         ("X.app/.DS_Store", b"store"),
@@ -1136,9 +1169,13 @@ async fn install_app_skips_macos_archive_metadata() {
     let files = all_files(&f.instance.app_dir());
     assert_eq!(
         files,
-        [f.instance
-            .app_dir()
-            .join("X.app/Contents/Resources/freya-nle")]
+        [
+            f.instance
+                .app_dir()
+                .join("X.app/Contents/Resources/freya-nle"),
+            f.instance.app_dir().join("freya-nle"),
+            f.instance.app_dir().join("freya-nle.exe"),
+        ]
     );
 }
 
@@ -1151,4 +1188,91 @@ async fn install_app_accepts_a_mach_o_download_as_a_bare_executable() {
 
     let installed = f.instance.app_dir().join("freya-nle");
     assert_eq!(fs::read(&installed).unwrap(), macho);
+}
+
+#[tokio::test]
+async fn install_app_rejects_a_velopack_package_without_the_app() {
+    // A package whose content is not below `lib/app/` installs nothing; that
+    // must fail instead of recording an instance that cannot launch.
+    let f = fixture(Kind::Zerium);
+    let bytes = zip_bytes(&[
+        ("zerium.nuspec", b"spec"),
+        ("lib/net8.0/zerium.dll", b"dll"),
+    ]);
+    f.installer.fetcher().set(bytes.clone());
+    let result = f
+        .installer
+        .install_app(
+            f.instance.config.id,
+            &[artifact("app.nupkg", &bytes)],
+            &NoProgress,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::ExecutableNotFound { .. })));
+    assert!(all_files(&f.instance.app_dir()).is_empty());
+}
+
+#[tokio::test]
+async fn install_app_rejects_an_archive_without_the_executable() {
+    let f = fixture(Kind::Ymm4);
+    let bytes = zip_bytes(&[("readme.txt", b"doc"), ("lib/x.dll", b"dll")]);
+    f.installer.fetcher().set(bytes.clone());
+    let result = f
+        .installer
+        .install_app(
+            f.instance.config.id,
+            &[artifact("app.zip", &bytes)],
+            &NoProgress,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::ExecutableNotFound { .. })));
+}
+
+#[tokio::test]
+async fn update_app_rejects_an_archive_without_the_executable_and_keeps_the_old_app() {
+    // The copy keeps the old executable, so only the staged check can tell
+    // this hollow update from a real one.
+    let f = fixture(Kind::Ymm4);
+    let app = f.instance.app_dir();
+    fs::write(app.join("YukkuriMovieMaker.exe"), b"old exe").unwrap();
+    let bytes = zip_bytes(&[("lib/x.dll", b"new dll")]);
+    f.installer.fetcher().set(bytes.clone());
+    let result = f
+        .installer
+        .update_app_checked(
+            f.instance.config.id,
+            &[artifact("app.zip", &bytes)],
+            &[],
+            &NoProgress,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::ExecutableNotFound { .. })));
+    assert_eq!(
+        fs::read(app.join("YukkuriMovieMaker.exe")).unwrap(),
+        b"old exe"
+    );
+    assert!(!app.join("lib/x.dll").exists());
+}
+
+#[tokio::test]
+async fn update_app_rejects_an_empty_archive_and_keeps_the_old_app() {
+    // `AviUtl` updates can carry only the addon, so no executable is required
+    // in the archive; an archive with no file at all is still rejected.
+    let f = update_fixture();
+    let bytes = zip_bytes(&[("aviutl110/", b"")]);
+    f.installer.fetcher().set(bytes.clone());
+    let result = f
+        .installer
+        .update_app_checked(
+            f.instance.config.id,
+            &[artifact("aviutl110.zip", &bytes)],
+            &[],
+            &NoProgress,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::EmptyArchive)));
+    assert_eq!(
+        fs::read(f.instance.app_dir().join("aviutl.exe")).unwrap(),
+        b"old exe"
+    );
 }

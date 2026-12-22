@@ -129,7 +129,7 @@ impl<F: Fetcher> Installer<F> {
         for artifact in artifacts {
             let download = self.download(artifact, progress).await?;
             let mut archive =
-                Archive::open_app(&download.path, layout_of(kind), kind.executable_name())?;
+                Archive::open_app(&download.path, layout_of(kind), &single_name(kind))?;
             debug!(name = %artifact.name, files = archive.files().len(), "extract app archive");
             archive.extract(&app_dir)?;
         }
@@ -167,12 +167,25 @@ impl<F: Fetcher> Installer<F> {
         let staged = tmp.0.join(STAGED_DIR);
         fs::create_dir_all(&staged).map_err(|e| Error::io(&staged, e))?;
         info!(%id, artifacts = artifacts.len(), "update app");
+        let mut files = 0_usize;
         for artifact in artifacts {
             let download = self.download(artifact, progress).await?;
             let mut archive =
-                Archive::open_app(&download.path, layout_of(kind), kind.executable_name())?;
+                Archive::open_app(&download.path, layout_of(kind), &single_name(kind))?;
             debug!(name = %artifact.name, files = archive.files().len(), "extract app archive");
+            files += archive.files().len();
             archive.extract(&staged)?;
+        }
+        // An archive that holds no file, or no executable, must not replace the
+        // installed app: the copy below keeps the old executable, so the check
+        // after the swap cannot tell a hollow update from a real one. `AviUtl`
+        // is exempt from the executable check because an update can carry only
+        // the addon; its file checks still apply.
+        if files == 0 {
+            return Err(Error::EmptyArchive);
+        }
+        if kind != Kind::Aviutl {
+            find_executable(&staged, kind, executable_host(kind))?;
         }
         let backup = tmp.0.join(BACKUP_DIR);
         let swap = match (install_root(kind, &staged), install_root(kind, &app_dir)) {
@@ -555,9 +568,23 @@ fn mark_programs(bundle: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Verifies `checks` against the app files. `AviUtl2` gets `data/` beside the executable,
-/// which makes the instance self-contained.
+/// Name under which a bare executable download is stored. The Windows lookup
+/// requires the `.exe` extension, so the stored name carries it there.
+fn single_name(kind: Kind) -> String {
+    match executable_host(kind) {
+        Host::Windows => format!("{}.exe", kind.executable_name()),
+        Host::Linux | Host::MacOs => kind.executable_name().to_owned(),
+    }
+}
+
+/// Verifies that the executable the launcher would start is installed, then
+/// `checks` against the app files. Without the executable check an archive
+/// whose layout drifted from what the provider selected by name (as the
+/// Zerium `AppImage` did) installs an instance that cannot launch.
+/// `AviUtl2` gets `data/` beside the executable, which makes the instance
+/// self-contained.
 fn verify_app(kind: Kind, app_dir: &Path, checks: &[FileCheck]) -> Result<(), Error> {
+    find_executable(app_dir, kind, executable_host(kind))?;
     if !matches!(kind, Kind::Aviutl | Kind::Aviutl2) {
         return Ok(());
     }
