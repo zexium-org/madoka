@@ -3332,6 +3332,7 @@ version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "directories",
+ "flate2",
  "plist",
  "serde",
  "sevenz-rust2",

@@ -43,6 +43,7 @@ pub enum Kind {
     Freya,
     Macutl,
     Zerium,
+    Svvm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

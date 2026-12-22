@@ -48,6 +48,7 @@ impl Created {
 
 const MAGIC_LEN: usize = 4;
 const ZSTD_MAGIC: [u8; MAGIC_LEN] = [0x28, 0xB5, 0x2F, 0xFD];
+const GZIP_MAGIC: [u8; 2] = [0x1F, 0x8B];
 const ELF_MAGIC: [u8; MAGIC_LEN] = [0x7F, b'E', b'L', b'F'];
 /// Mach-O 64-bit little endian, and the universal (fat) binary.
 const MACHO_MAGICS: [[u8; MAGIC_LEN]; 2] = [[0xCF, 0xFA, 0xED, 0xFE], [0xCA, 0xFE, 0xBA, 0xBE]];
@@ -64,10 +65,16 @@ const LINK_TARGET_LIMIT: u64 = 4096;
 const JUNK_NAMES: [&str; 2] = ["__MACOSX", ".DS_Store"];
 const APPLE_DOUBLE_PREFIX: &str = "._";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Compression {
+    Zstd,
+    Gzip,
+}
+
 enum Source {
     Zip(ZipArchive<BufReader<File>>),
-    /// Zstandard-compressed tar. `Entry::index` is the position in the stream.
-    TarZstd,
+    /// Compressed tar. `Entry::index` is the position in the stream.
+    Tar(Compression),
     /// One file that is stored under `Entry::rel`.
     Single,
 }
@@ -75,7 +82,7 @@ enum Source {
 /// Container of a download, told by its first bytes.
 enum Format {
     Zip,
-    TarZstd,
+    Tar(Compression),
     Executable,
 }
 
@@ -90,7 +97,9 @@ fn sniff(path: &Path) -> Result<Format, Error> {
     Ok(if head == ELF_MAGIC || MACHO_MAGICS.contains(&head) {
         Format::Executable
     } else if head == ZSTD_MAGIC {
-        Format::TarZstd
+        Format::Tar(Compression::Zstd)
+    } else if head[..2] == GZIP_MAGIC {
+        Format::Tar(Compression::Gzip)
     } else {
         Format::Zip
     })
@@ -141,12 +150,12 @@ impl Archive {
         Ok(Self::new(path, Source::Zip(zip), entries, layout))
     }
 
-    /// Like `open`, and accepts the other downloads of an app: a Zstandard-compressed tar,
+    /// Like `open`, and accepts the other downloads of an app: a compressed tar,
     /// and a bare executable, which becomes the single file `single_name`.
     pub(crate) fn open_app(path: &Path, layout: Layout, single_name: &str) -> Result<Self, Error> {
         match sniff(path)? {
             Format::Zip => Self::open(path, layout),
-            Format::TarZstd => Self::open_tar(path, layout),
+            Format::Tar(compression) => Self::open_tar(path, layout, compression),
             Format::Executable => {
                 ensure_single_component(single_name)?;
                 let entry = Entry {
@@ -160,8 +169,8 @@ impl Archive {
         }
     }
 
-    fn open_tar(path: &Path, layout: Layout) -> Result<Self, Error> {
-        let mut tar = tar_stream(path)?;
+    fn open_tar(path: &Path, layout: Layout, compression: Compression) -> Result<Self, Error> {
+        let mut tar = tar_stream(path, compression)?;
         let mut entries = Vec::new();
         let mut seen = HashSet::new();
         for (index, entry) in tar.entries().map_err(|e| Error::tar(path, e))?.enumerate() {
@@ -198,7 +207,7 @@ impl Archive {
                 link: None,
             });
         }
-        Ok(Self::new(path, Source::TarZstd, entries, layout))
+        Ok(Self::new(path, Source::Tar(compression), entries, layout))
     }
 
     fn new(path: &Path, source: Source, mut entries: Vec<Entry>, layout: Layout) -> Self {
@@ -227,7 +236,9 @@ impl Archive {
         let mut created = Created::default();
         let result = match &mut self.source {
             Source::Zip(zip) => write_zip(zip, &self.entries, &self.path, dest, &mut created),
-            Source::TarZstd => write_tar(&self.entries, &self.path, dest, &mut created),
+            Source::Tar(compression) => {
+                write_tar(&self.entries, &self.path, dest, &mut created, *compression)
+            }
             Source::Single => write_single(&self.entries, &self.path, dest, &mut created),
         };
         if result.is_err() {
@@ -237,9 +248,14 @@ impl Archive {
     }
 }
 
-fn tar_stream(path: &Path) -> Result<tar::Archive<impl Read>, Error> {
+fn tar_stream(path: &Path, compression: Compression) -> Result<tar::Archive<Box<dyn Read>>, Error> {
     let file = File::open(path).map_err(|e| Error::io(path, e))?;
-    let decoder = zstd::stream::read::Decoder::new(file).map_err(|e| Error::tar(path, e))?;
+    let decoder: Box<dyn Read> = match compression {
+        Compression::Zstd => {
+            Box::new(zstd::stream::read::Decoder::new(file).map_err(|e| Error::tar(path, e))?)
+        }
+        Compression::Gzip => Box::new(flate2::read::GzDecoder::new(file)),
+    };
     Ok(tar::Archive::new(decoder))
 }
 
@@ -290,8 +306,9 @@ fn write_tar(
     archive: &Path,
     dest: &Path,
     created: &mut Created,
+    compression: Compression,
 ) -> Result<(), Error> {
-    let mut tar = tar_stream(archive)?;
+    let mut tar = tar_stream(archive, compression)?;
     let mut wanted = entries.iter().peekable();
     for (index, entry) in tar
         .entries()

@@ -73,6 +73,10 @@ struct Fixture {
 }
 
 fn fixture(kind: Kind) -> Fixture {
+    fixture_on(kind, Host::Windows)
+}
+
+fn fixture_on(kind: Kind, host: Host) -> Fixture {
     let root = TempDir::new().unwrap();
     let instance = InstanceStore::new(root.path())
         .create(
@@ -84,7 +88,7 @@ fn fixture(kind: Kind) -> Fixture {
                 app_version: "v1".to_owned(),
                 group: None,
             },
-            Host::Windows,
+            host,
         )
         .unwrap();
     let installer = Installer::new(root.path(), FakeFetcher::default());
@@ -244,6 +248,52 @@ async fn install_app_takes_the_app_of_a_velopack_package() {
         app.clone()
     };
     assert_eq!(all_files(&app), [root.join("Contents/MacOS/tool")]);
+}
+
+fn tar_gz_bytes(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
+    let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut builder = tar::Builder::new(encoder);
+    for (name, data, mode) in entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(data.len() as u64);
+        header.set_mode(*mode);
+        header.set_cksum();
+        builder.append_data(&mut header, name, *data).unwrap();
+    }
+    builder.into_inner().unwrap().finish().unwrap()
+}
+
+#[tokio::test]
+async fn install_app_extracts_gzip_tar() {
+    let f = fixture_on(Kind::Svvm, Host::Linux);
+    let bytes = tar_gz_bytes(&[
+        ("SVVM-0.3.0-linux-x86_64/svvm", b"exe", 0o755),
+        ("SVVM-0.3.0-linux-x86_64/README.md", b"doc", 0o644),
+    ]);
+    f.installer.fetcher().set(bytes.clone());
+    f.installer
+        .install_app(
+            f.instance.config.id,
+            &[artifact("SVVM-0.3.0-linux-x86_64.tar.gz", &bytes)],
+            &NoProgress,
+        )
+        .await
+        .unwrap();
+
+    let app = f.instance.app_dir();
+    assert_eq!(
+        fs::read(app.join("SVVM-0.3.0-linux-x86_64/svvm")).unwrap(),
+        b"exe"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = fs::metadata(app.join("SVVM-0.3.0-linux-x86_64/svvm"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o111, 0o111);
+    }
 }
 
 #[tokio::test]
