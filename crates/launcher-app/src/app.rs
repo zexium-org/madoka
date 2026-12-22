@@ -1925,7 +1925,8 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn start_sleeper(app: &App) -> std::process::Child {
-        let copy = app.instances[0].app_dir().join("sleeper");
+        // The copy keeps the name `sleep`: a multi-call coreutils selects the applet by that name.
+        let copy = app.instances[0].app_dir().join("sleep");
         std::fs::copy("/bin/sleep", &copy).unwrap();
         std::process::Command::new(&copy).arg("30").spawn().unwrap()
     }
