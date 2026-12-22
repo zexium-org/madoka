@@ -1928,7 +1928,18 @@ mod tests {
         // The copy keeps the name `sleep`: a multi-call coreutils selects the applet by that name.
         let copy = app.instances[0].app_dir().join("sleep");
         std::fs::copy("/bin/sleep", &copy).unwrap();
-        std::process::Command::new(&copy).arg("30").spawn().unwrap()
+        // A parallel test's fork can inherit the copy's write fd, making exec
+        // fail with ETXTBSY until that child execs or closes it. Retry briefly.
+        for _ in 0..50 {
+            match std::process::Command::new(&copy).arg("30").spawn() {
+                Ok(child) => return child,
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => panic!("spawn sleeper: {e}"),
+            }
+        }
+        panic!("spawn sleeper: still ExecutableFileBusy after retries")
     }
 
     #[cfg(target_os = "linux")]
