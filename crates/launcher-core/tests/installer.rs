@@ -1054,9 +1054,10 @@ async fn install_app_rejects_a_symlink_that_leaves_the_app() {
 #[tokio::test]
 async fn install_app_skips_macos_archive_metadata() {
     let f = fixture(Kind::Freya);
+    // `Resources`, not `MacOS`: macOS signs a bundle that has an executable, and this one is fake.
     let bytes = zip_bytes(&[
-        ("X.app/Contents/MacOS/freya-nle", b"exe"),
-        ("X.app/Contents/MacOS/._freya-nle", b"apple double"),
+        ("X.app/Contents/Resources/freya-nle", b"exe"),
+        ("X.app/Contents/Resources/._freya-nle", b"apple double"),
         ("X.app/.DS_Store", b"store"),
         ("__MACOSX/X.app/._Info.plist", b"apple double"),
     ]);
@@ -1065,7 +1066,7 @@ async fn install_app_skips_macos_archive_metadata() {
     let files = all_files(&f.instance.app_dir());
     assert_eq!(
         files,
-        [f.instance.app_dir().join("X.app/Contents/MacOS/freya-nle")]
+        [f.instance.app_dir().join("X.app/Contents/Resources/freya-nle")]
     );
 }
 
