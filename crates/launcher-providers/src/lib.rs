@@ -17,6 +17,7 @@ mod registry;
 mod release;
 mod updater;
 mod ymm4;
+mod zerium;
 
 pub use aviutl::{AviutlProvider, parse_apm_packages, parse_aviutl_addons, parse_aviutl_apps};
 pub use aviutl2::{
@@ -35,3 +36,4 @@ pub use provider::{Provider, Versions};
 pub use registry::{MadokaProvider, has_catalog, has_provider};
 pub use updater::SelfUpdater;
 pub use ymm4::{Ymm4Provider, parse_ymm4_catalog};
+pub use zerium::ZeriumProvider;

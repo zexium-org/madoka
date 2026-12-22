@@ -21,7 +21,7 @@
 - **フィードバック送信(優先度 12)**: 外部エンドポイントが必要で、トラッキング不使用の方針と衝突しうるため、採否の判断が必要です。
 
 ## macOS 対応
-- **対象**: Freya NLE(arm64 / x86_64)と MacUtl(arm64 限定、macOS 27.0 以降)。NeoUtl は MacUtl が担う。
+- **対象**: Freya NLE(arm64 / x86_64)、MacUtl(arm64 限定、macOS 27.0 以降)、Zerium(arm64 限定、macOS 15.0 以降)。NeoUtl は MacUtl が担う。
 - **配置**: データは `~/Library/Application Support/Madoka-Launcher`、キャッシュは `~/Library/Caches/Madoka-Launcher`、ログは `~/Library/Logs/Madoka-Launcher`。標準ディレクトリ以外の根(テスト等)は根の下に置く。
 - **バンドル**: `.app` を丸ごと保持する。実行ファイルは `Info.plist` の `CFBundleExecutable`、無ければ `Contents/MacOS` の既知の名前で解決する。更新は旧 `.app` を退避して新 `.app` を置き、失敗時は戻す。展開後に `codesign --verify` を行い、失敗なら ad-hoc 署名を付ける。
 - **アーカイブ**: 相対かつ展開先内に収まる symlink を許可する。`__MACOSX/`、`._*`、`.DS_Store` は除外する。複製・取り込み・差し替えは symlink を保持する。

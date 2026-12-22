@@ -2,7 +2,7 @@ use launcher_core::{AppSelection, AppVersion, Artifact, InstallPlan, Kind, Packa
 
 use crate::{
     Aviutl2Provider, AviutlProvider, FreyaProvider, Http, MacutlProvider, NeoutlProvider, Provider,
-    ProviderError, Versions, Ymm4Provider,
+    ProviderError, Versions, Ymm4Provider, ZeriumProvider,
 };
 
 /// Kinds for which `MadokaProvider::for_kind` returns a provider.
@@ -10,7 +10,13 @@ use crate::{
 pub const fn has_provider(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Aviutl | Kind::Aviutl2 | Kind::Ymm4 | Kind::Neoutl | Kind::Freya | Kind::Macutl
+        Kind::Aviutl
+            | Kind::Aviutl2
+            | Kind::Ymm4
+            | Kind::Neoutl
+            | Kind::Freya
+            | Kind::Macutl
+            | Kind::Zerium
     )
 }
 
@@ -28,6 +34,7 @@ pub enum MadokaProvider<H> {
     Neoutl(NeoutlProvider<H>),
     Freya(FreyaProvider<H>),
     Macutl(MacutlProvider<H>),
+    Zerium(ZeriumProvider<H>),
 }
 
 impl<H: Http> MadokaProvider<H> {
@@ -43,6 +50,7 @@ impl<H: Http> MadokaProvider<H> {
             Kind::Neoutl => Ok(Self::Neoutl(NeoutlProvider::new(http))),
             Kind::Freya => Ok(Self::Freya(FreyaProvider::new(http))),
             Kind::Macutl => Ok(Self::Macutl(MacutlProvider::new(http))),
+            Kind::Zerium => Ok(Self::Zerium(ZeriumProvider::new(http))),
         }
     }
 }
@@ -56,6 +64,7 @@ macro_rules! dispatch {
             Self::Neoutl($provider) => $call,
             Self::Freya($provider) => $call,
             Self::Macutl($provider) => $call,
+            Self::Zerium($provider) => $call,
         }
     };
 }

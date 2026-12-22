@@ -217,6 +217,36 @@ async fn install_app_extracts_tree() {
 }
 
 #[tokio::test]
+async fn install_app_takes_the_app_of_a_velopack_package() {
+    let f = fixture(Kind::Zerium);
+    let bytes = zip_bytes(&[
+        ("zerium.nuspec", b"spec"),
+        ("lib/app/Contents/MacOS/tool", b"exe"),
+        ("lib/app/Contents/MacOS/UpdateMac", b"updater"),
+        ("lib/app/Contents/MacOS/sq.version.__symlink", b"link"),
+        ("lib/app/Squirrel.exe", b"updater"),
+        ("lib/app/Zerium_ExecutionStub.exe", b"stub"),
+    ]);
+    f.installer.fetcher().set(bytes.clone());
+    f.installer
+        .install_app(
+            f.instance.config.id,
+            &[artifact("app.nupkg", &bytes)],
+            &NoProgress,
+        )
+        .await
+        .unwrap();
+
+    let app = f.instance.app_dir();
+    let root = if cfg!(target_os = "macos") {
+        app.join("Zerium.app")
+    } else {
+        app.clone()
+    };
+    assert_eq!(all_files(&app), [root.join("Contents/MacOS/tool")]);
+}
+
+#[tokio::test]
 async fn install_app_zip_slip_fails_without_writes() {
     let f = fixture(Kind::Ymm4);
     let bytes = zip_bytes(&[("ok.txt", b"ok"), ("../../evil.txt", b"evil")]);

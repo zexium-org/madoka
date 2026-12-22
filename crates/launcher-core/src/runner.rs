@@ -40,6 +40,7 @@ impl Kind {
             Self::Neoutl => &["NeoUtl"],
             Self::Freya => &["freya-nle", "freya", "aviqtl"],
             Self::Macutl => &["MacUtl"],
+            Self::Zerium => &["zerium"],
         }
     }
 }

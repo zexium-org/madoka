@@ -43,8 +43,8 @@ impl Kind {
     pub const fn supported_on(self, host: Host) -> bool {
         match host {
             Host::Windows => !matches!(self, Self::Macutl),
-            Host::Linux => matches!(self, Self::Neoutl | Self::Freya),
-            Host::MacOs => matches!(self, Self::Freya | Self::Macutl),
+            Host::Linux => matches!(self, Self::Neoutl | Self::Freya | Self::Zerium),
+            Host::MacOs => matches!(self, Self::Freya | Self::Macutl | Self::Zerium),
         }
     }
 }
@@ -54,12 +54,13 @@ mod tests {
     use super::{Host, Kind};
 
     #[test]
-    fn macos_supports_freya_and_macutl_only() {
+    fn macos_supports_freya_macutl_and_zerium_only() {
         for kind in [Kind::Aviutl, Kind::Aviutl2, Kind::Ymm4, Kind::Neoutl] {
             assert!(!kind.supported_on(Host::MacOs));
         }
         assert!(Kind::Freya.supported_on(Host::MacOs));
         assert!(Kind::Macutl.supported_on(Host::MacOs));
+        assert!(Kind::Zerium.supported_on(Host::MacOs));
     }
 
     #[test]
