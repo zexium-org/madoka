@@ -214,7 +214,12 @@ impl Archive {
         match layout {
             Layout::Tree => {}
             Layout::TreeWithoutRoot => strip_common_root(&mut entries),
-            Layout::Velopack { root } => entries = velopack_app(entries, root),
+            // Only a Velopack package (a zip) has `lib/app/`; a bare executable
+            // download (the Linux `AppImage` of Zerium) is the app itself.
+            Layout::Velopack { root } if matches!(source, Source::Zip(_)) => {
+                entries = velopack_app(entries, root);
+            }
+            Layout::Velopack { .. } => {}
         }
         Self {
             path: path.to_owned(),

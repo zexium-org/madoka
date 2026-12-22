@@ -250,6 +250,26 @@ async fn install_app_takes_the_app_of_a_velopack_package() {
     assert_eq!(all_files(&app), [root.join("Contents/MacOS/tool")]);
 }
 
+#[tokio::test]
+async fn install_app_stores_the_zerium_appimage_as_the_executable() {
+    // The Linux asset of Zerium is a bare AppImage, not a Velopack package.
+    let f = fixture_on(Kind::Zerium, Host::Linux);
+    let bytes = b"\x7fELF\x02\x01\x01\x00AI\x02".to_vec();
+    f.installer.fetcher().set(bytes.clone());
+    f.installer
+        .install_app(
+            f.instance.config.id,
+            &[artifact("zerium-linux-x86_64.AppImage", &bytes)],
+            &NoProgress,
+        )
+        .await
+        .unwrap();
+
+    let files = all_files(&f.instance.app_dir());
+    assert_eq!(files, [f.instance.app_dir().join("zerium")]);
+    assert_eq!(fs::read(&files[0]).unwrap(), bytes);
+}
+
 fn tar_gz_bytes(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
     let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     let mut builder = tar::Builder::new(encoder);
