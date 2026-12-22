@@ -503,7 +503,9 @@ const fn layout_of(kind: Kind) -> Layout {
                 Host::Windows | Host::Linux => "",
             },
         },
-        Kind::Aviutl2 | Kind::Ymm4 | Kind::Neoutl | Kind::Freya | Kind::Macutl => Layout::Tree,
+        Kind::Aviutl2 | Kind::Ymm4 | Kind::Neoutl | Kind::Freya | Kind::Macutl | Kind::Svvm => {
+            Layout::Tree
+        }
     }
 }
 

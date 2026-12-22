@@ -14,7 +14,7 @@ use launcher_core::{
 };
 use launcher_providers::{
     FreyaProvider, Http, HttpError, MacutlProvider, NeoutlProvider, Provider, ProviderError,
-    Ymm4Provider, ZeriumProvider, parse_ymm4_catalog,
+    SvvmProvider, Ymm4Provider, ZeriumProvider, parse_ymm4_catalog,
 };
 use serde_json::{Value, json};
 use url::Url;
@@ -27,6 +27,8 @@ const MACUTL_RELEASES_URL: &str =
     "https://api.github.com/repos/Ren9618/MacUtl/releases?per_page=30";
 const ZERIUM_RELEASES_URL: &str =
     "https://api.github.com/repos/1Step621/zerium/releases?per_page=30";
+const SVVM_RELEASES_URL: &str =
+    "https://api.github.com/repos/code-onigiri/SVVM/releases?per_page=30";
 const FREYA_RELEASES_URL: &str =
     "https://api.github.com/repos/GT-610/freya-nle/releases?per_page=30";
 const YMM4_INDEX_URL: &str = "https://manjubox.net/ymm4plugins.yml";
@@ -162,6 +164,13 @@ fn macutl(releases: Vec<Value>) -> MacutlProvider<FixtureHttp> {
 fn zerium(releases: Vec<Value>) -> ZeriumProvider<FixtureHttp> {
     ZeriumProvider::new(FixtureHttp::new(vec![(
         ZERIUM_RELEASES_URL,
+        releases_body(releases),
+    )]))
+}
+
+fn svvm(releases: Vec<Value>) -> SvvmProvider<FixtureHttp> {
+    SvvmProvider::new(FixtureHttp::new(vec![(
+        SVVM_RELEASES_URL,
         releases_body(releases),
     )]))
 }
@@ -663,6 +672,33 @@ async fn zerium_takes_the_portable_asset_of_each_host() {
             ..
         })
     ));
+}
+
+#[tokio::test]
+async fn svvm_takes_the_linux_binary_tarball_only() {
+    let linux = "SVVM-0.3.0-linux-x86_64.tar.gz";
+    let provider = svvm(vec![release(
+        "v0.3.0",
+        vec![
+            asset("SVVM-0.3.0.tar.gz"),
+            asset("SHA256SUMS"),
+            asset(linux),
+        ],
+    )]);
+    let versions = provider.app_versions().await.unwrap();
+
+    assert_eq!(names(&versions[0].artifacts), [linux]);
+    let planned = provider.plan_install_app(&versions[0], LINUX).unwrap();
+    assert_eq!(names(&planned), [linux]);
+    for selection in [WINDOWS, MACOS_ARM64] {
+        assert!(matches!(
+            provider.plan_install_app(&versions[0], selection),
+            Err(ProviderError::UnsupportedHost {
+                kind: Kind::Svvm,
+                ..
+            })
+        ));
+    }
 }
 
 #[tokio::test]

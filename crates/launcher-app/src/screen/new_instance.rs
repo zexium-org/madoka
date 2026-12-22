@@ -22,7 +22,7 @@ const VERSION_LIST_HEIGHT: f32 = 220.0;
 const ENTRY_PADDING: [f32; 2] = [8.0, 16.0];
 const INPUT_PADDING: f32 = 12.0;
 
-pub const KINDS: [Kind; 7] = [
+pub const KINDS: [Kind; 8] = [
     Kind::Ymm4,
     Kind::Aviutl,
     Kind::Aviutl2,
@@ -30,6 +30,7 @@ pub const KINDS: [Kind; 7] = [
     Kind::Freya,
     Kind::Macutl,
     Kind::Zerium,
+    Kind::Svvm,
 ];
 
 #[derive(Debug, Clone)]

@@ -42,8 +42,8 @@ impl Kind {
     #[must_use]
     pub const fn supported_on(self, host: Host) -> bool {
         match host {
-            Host::Windows => !matches!(self, Self::Macutl),
-            Host::Linux => matches!(self, Self::Neoutl | Self::Freya | Self::Zerium),
+            Host::Windows => !matches!(self, Self::Macutl | Self::Svvm),
+            Host::Linux => matches!(self, Self::Neoutl | Self::Freya | Self::Zerium | Self::Svvm),
             Host::MacOs => matches!(self, Self::Freya | Self::Macutl | Self::Zerium),
         }
     }
@@ -61,6 +61,13 @@ mod tests {
         assert!(Kind::Freya.supported_on(Host::MacOs));
         assert!(Kind::Macutl.supported_on(Host::MacOs));
         assert!(Kind::Zerium.supported_on(Host::MacOs));
+    }
+
+    #[test]
+    fn svvm_is_linux_only() {
+        assert!(Kind::Svvm.supported_on(Host::Linux));
+        assert!(!Kind::Svvm.supported_on(Host::Windows));
+        assert!(!Kind::Svvm.supported_on(Host::MacOs));
     }
 
     #[test]
