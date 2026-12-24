@@ -19,25 +19,29 @@ const AD_HOC_ARGS: [&str; 4] = ["--force", "--deep", "-s", "-"];
 /// Returns `Error::Io` when `codesign` cannot start and `Error::CodeSignFailed`
 /// when the ad-hoc signature fails.
 pub fn ensure_signed(bundle: &Path) -> Result<(), Error> {
-    if run(&VERIFY_ARGS, bundle)? {
+    if run(&VERIFY_ARGS, bundle)?.is_none() {
         info!(bundle = %bundle.display(), "signature valid");
         return Ok(());
     }
     warn!(bundle = %bundle.display(), "signature invalid, signing ad hoc");
-    if run(&AD_HOC_ARGS, bundle)? {
-        Ok(())
-    } else {
-        Err(Error::CodeSignFailed(bundle.to_owned()))
+    match run(&AD_HOC_ARGS, bundle)? {
+        None => Ok(()),
+        Some(message) => Err(Error::CodeSignFailed {
+            bundle: bundle.to_owned(),
+            message,
+        }),
     }
 }
 
-fn run(args: &[&str], bundle: &Path) -> Result<bool, Error> {
-    Command::new("codesign")
+/// `None` on success, else the trimmed stderr of `codesign`, so a failure
+/// names its cause instead of only the bundle.
+fn run(args: &[&str], bundle: &Path) -> Result<Option<String>, Error> {
+    let output = Command::new("codesign")
         .args(args)
         .arg(bundle)
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .map_err(|e| Error::io(bundle, e))
+        .output()
+        .map_err(|e| Error::io(bundle, e))?;
+    Ok((!output.status.success())
+        .then(|| String::from_utf8_lossy(&output.stderr).trim().to_owned()))
 }
