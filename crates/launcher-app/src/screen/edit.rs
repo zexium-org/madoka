@@ -1347,6 +1347,23 @@ fn package_row<'a>(theme: &Theme, package: &Package, status: Status) -> Element<
         info = info.push(row(tag_chips).spacing(6));
     }
 
+    if !package.platforms.is_empty()
+        || !package.runtimes.is_empty()
+        || package.api_version.is_some()
+    {
+        let mut parts: Vec<String> = Vec::new();
+        if !package.platforms.is_empty() {
+            parts.push(package.platforms.join(", "));
+        }
+        if !package.runtimes.is_empty() {
+            parts.push(package.runtimes.join(", "));
+        }
+        if let Some(api) = package.api_version {
+            parts.push(format!("API {api}"));
+        }
+        info = info.push(style::label(theme, parts.join(" · ")).size(11));
+    }
+
     let (status_text, status_icon, status_tone) = match status {
         Status::NotInstalled => (t!("not_installed"), style::icons::DOWNLOAD, Tone::Secondary),
         Status::Installed => (t!("installed"), style::icons::CHECK_CIRCLE, Tone::Tertiary),
@@ -1860,6 +1877,51 @@ fn package_detail_view<'a>(
     .align_y(Vertical::Center);
 
     let mut content = column![header, meta_bar].spacing(12);
+
+    if !package.platforms.is_empty()
+        || !package.runtimes.is_empty()
+        || package.api_version.is_some()
+    {
+        let mut lines: Vec<Element<'a, Message>> = Vec::new();
+        if !package.platforms.is_empty() {
+            lines.push(
+                text(format!(
+                    "{}: {}",
+                    t!("platforms"),
+                    package.platforms.join(", ")
+                ))
+                .size(13)
+                .into(),
+            );
+        }
+        if !package.runtimes.is_empty() {
+            lines.push(
+                text(format!(
+                    "{}: {}",
+                    t!("runtimes"),
+                    package.runtimes.join(", ")
+                ))
+                .size(13)
+                .into(),
+            );
+        }
+        if let Some(api) = package.api_version {
+            lines.push(
+                text(format!("{}: {api}", t!("api_version")))
+                    .size(13)
+                    .into(),
+            );
+        }
+        content = content.push(
+            m3::card(
+                card::Style::filled(theme),
+                column(lines)
+                    .spacing(4)
+                    .padding(Padding::from([10.0, 14.0])),
+            )
+            .width(Length::Fill),
+        );
+    }
 
     if package.deprecated {
         let message = package

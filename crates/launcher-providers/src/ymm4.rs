@@ -111,6 +111,9 @@ pub fn parse_ymm4_catalog(bytes: &[u8]) -> Result<Vec<Package>, ProviderError> {
                 .map(str::to_owned)
                 .collect(),
             release_dates: vec![entry.date.clone()],
+            platforms: Vec::new(),
+            runtimes: Vec::new(),
+            api_version: None,
             updated: Some(entry.date),
             page_url,
             source,

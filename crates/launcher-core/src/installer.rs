@@ -76,6 +76,7 @@ pub struct Installer<F> {
     root: PathBuf,
     store: InstanceStore,
     fetcher: F,
+    svvm_plugins_dir: Option<PathBuf>,
 }
 
 impl<F: Fetcher> Installer<F> {
@@ -85,11 +86,44 @@ impl<F: Fetcher> Installer<F> {
             store: InstanceStore::new(&root),
             root,
             fetcher,
+            svvm_plugins_dir: None,
         }
     }
 
     pub const fn fetcher(&self) -> &F {
         &self.fetcher
+    }
+
+    /// Overrides the shared SVVM plugin directory. Tests use a temporary directory.
+    #[must_use]
+    pub fn with_svvm_plugins_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.svvm_plugins_dir = Some(dir.into());
+        self
+    }
+
+    /// Shared directory that holds every SVVM plugin:
+    /// `$XDG_DATA_HOME/svvm/plugins`, or `~/.local/share/svvm/plugins` without it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::DataDirUnavailable` when neither `XDG_DATA_HOME` nor `HOME` is set.
+    pub fn svvm_plugins_dir(&self) -> Result<PathBuf, Error> {
+        if let Some(dir) = &self.svvm_plugins_dir {
+            return Ok(dir.clone());
+        }
+        svvm_plugins_dir_from(
+            std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+            std::env::var_os("HOME").map(PathBuf::from),
+        )
+    }
+
+    /// Whether the shared SVVM plugin directory holds `plugin_id` with a root `plugin.toml`.
+    #[must_use]
+    pub fn svvm_plugin_present(&self, plugin_id: &str) -> bool {
+        ensure_single_component(plugin_id).is_ok()
+            && self
+                .svvm_plugins_dir()
+                .is_ok_and(|dir| dir.join(plugin_id).join("plugin.toml").is_file())
     }
 
     /// Extracts each artifact into `<instance>/app/`.
@@ -263,6 +297,9 @@ impl<F: Fetcher> Installer<F> {
         version: &str,
         archive: &Path,
     ) -> Result<PluginRecord, Error> {
+        if instance.config.kind == Kind::Svvm {
+            return self.place_svvm_package(instance, package, version, archive);
+        }
         let id = instance.config.id;
         let mut archive = Archive::open(archive, Layout::TreeWithoutRoot)?;
         let app_dir = instance.app_dir();
@@ -294,6 +331,80 @@ impl<F: Fetcher> Installer<F> {
         instance.config.plugins.push(record.clone());
         self.store.save(&instance)?;
         info!(%id, package = %package.id, files = record.files.len(), "package installed");
+        Ok(record)
+    }
+
+    /// Extracts a `.svvmp` archive into the shared SVVM plugin directory.
+    /// The archive must hold `plugin.toml` at its root (after dropping a single
+    /// wrapping directory). The previous version stays in place until the new
+    /// tree is extracted and validated, and is restored when saving fails.
+    /// Enabling the plugin is left to SVVM itself.
+    fn place_svvm_package(
+        &self,
+        mut instance: Instance,
+        package: &Package,
+        version: &str,
+        archive: &Path,
+    ) -> Result<PluginRecord, Error> {
+        let id = instance.config.id;
+        ensure_single_component(&package.id)?;
+        let mut archive = Archive::open(archive, Layout::TreeWithoutRoot)?;
+        let files = archive.files();
+        if !files.iter().any(|file| file == "plugin.toml") {
+            return Err(Error::MissingPluginManifest);
+        }
+        let plugins_dir = self.svvm_plugins_dir()?;
+        fs::create_dir_all(&plugins_dir).map_err(|e| Error::io(&plugins_dir, e))?;
+        let dest = plugins_dir.join(&package.id);
+        let staging = plugins_dir.join(format!(".madoka-tmp-{}", Uuid::new_v4()));
+        let extracted = archive.extract(&staging).and_then(|()| {
+            staging
+                .join("plugin.toml")
+                .is_file()
+                .then_some(())
+                .ok_or(Error::MissingPluginManifest)
+        });
+        if let Err(error) = extracted {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(error);
+        }
+        let backup = plugins_dir.join(format!(".madoka-old-{}", Uuid::new_v4()));
+        let had_previous = dest.symlink_metadata().is_ok();
+        if had_previous && let Err(error) = fs::rename(&dest, &backup) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(Error::io(&dest, error));
+        }
+        if let Err(error) = fs::rename(&staging, &dest) {
+            if had_previous {
+                let _ = fs::rename(&backup, &dest);
+            }
+            let _ = fs::remove_dir_all(&staging);
+            return Err(Error::io(&dest, error));
+        }
+        let paused = is_paused(&instance.config.plugins, &package.id);
+        if let Some((position, _)) = record_of(&instance.config.plugins, &package.id) {
+            instance.config.plugins.remove(position);
+        }
+        let record = PluginRecord {
+            id: package.id.clone(),
+            version: version.to_owned(),
+            source: package.source.label(),
+            files,
+            paused,
+            uninstall_steps: Vec::new(),
+        };
+        instance.config.plugins.push(record.clone());
+        if let Err(error) = self.store.save(&instance) {
+            let _ = fs::remove_dir_all(&dest);
+            if had_previous {
+                let _ = fs::rename(&backup, &dest);
+            }
+            return Err(error);
+        }
+        if had_previous {
+            remove_path(&backup);
+        }
+        info!(%id, package = %package.id, files = record.files.len(), "svvm package installed");
         Ok(record)
     }
 
@@ -418,6 +529,39 @@ impl<F: Fetcher> Installer<F> {
         info!(%id, package = plugin_id, "remove package");
         let (position, record) = record_of(&instance.config.plugins, plugin_id)
             .ok_or_else(|| Error::PluginNotFound(plugin_id.to_owned()))?;
+        if instance.config.kind == Kind::Svvm {
+            ensure_single_component(plugin_id)?;
+            // The plugin directory is shared: keep it while another SVVM
+            // instance still records the plugin.
+            let shared = self.store.list().is_ok_and(|listing| {
+                listing.instances.iter().any(|other| {
+                    other.config.id != id
+                        && other.config.kind == Kind::Svvm
+                        && other
+                            .config
+                            .plugins
+                            .iter()
+                            .any(|plugin| plugin.id == plugin_id)
+                })
+            });
+            if !shared {
+                let dest = self.svvm_plugins_dir()?.join(plugin_id);
+                match fs::remove_dir_all(&dest) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    Err(_)
+                        if dest
+                            .symlink_metadata()
+                            .is_ok_and(|meta| meta.file_type().is_symlink()) =>
+                    {
+                        fs::remove_file(&dest).map_err(|e| Error::io(&dest, e))?;
+                    }
+                    Err(e) => return Err(Error::io(&dest, e)),
+                }
+            }
+            instance.config.plugins.remove(position);
+            return self.store.save(&instance);
+        }
         if !record.uninstall_steps.is_empty() {
             let tmp = TempDir::create(&self.root)?;
             let roots = Roots::locate(instance.config.kind, &instance.app_dir(), Some(&tmp.0))?;
@@ -610,6 +754,8 @@ fn verify(path: &Path, expected: &Hash, name: &str) -> Result<(), Error> {
 
 fn plugin_dir(kind: Kind, package: &Package) -> Result<String, Error> {
     match (kind, &package.source) {
+        // SVVM packages go to the shared plugin directory, not below the app directory.
+        (Kind::Svvm, _) => Ok(String::new()),
         (Kind::Ymm4, PackageSource::GithubRepo { repo, .. }) => {
             ensure_single_component(repo)?;
             Ok(format!("user/plugin/{repo}"))
@@ -683,4 +829,66 @@ fn relative_files(app_dir: &Path, files: &[PathBuf]) -> Result<Vec<String>, Erro
                 .join("/"))
         })
         .collect()
+}
+
+/// `$XDG_DATA_HOME/svvm/plugins`, falling back to `~/.local/share/svvm/plugins`.
+/// A relative `XDG_DATA_HOME` is ignored, as the XDG specification requires.
+fn svvm_plugins_dir_from(
+    xdg_data_home: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Result<PathBuf, Error> {
+    if let Some(dir) = xdg_data_home.filter(|dir| dir.is_absolute()) {
+        return Ok(dir.join("svvm").join("plugins"));
+    }
+    home.filter(|dir| dir.is_absolute())
+        .map(|dir| {
+            dir.join(".local")
+                .join("share")
+                .join("svvm")
+                .join("plugins")
+        })
+        .ok_or(Error::DataDirUnavailable("svvm"))
+}
+
+/// Removes a file, symlink, or directory tree, ignoring failures.
+fn remove_path(path: &Path) {
+    if path
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.file_type().is_symlink() || !meta.is_dir())
+    {
+        let _ = fs::remove_file(path);
+    } else {
+        let _ = fs::remove_dir_all(path);
+    }
+}
+
+#[cfg(test)]
+mod svvm_path_tests {
+    use super::svvm_plugins_dir_from;
+    use std::path::PathBuf;
+
+    #[test]
+    fn xdg_data_home_wins() {
+        assert_eq!(
+            svvm_plugins_dir_from(
+                Some(PathBuf::from("/xdg")),
+                Some(PathBuf::from("/home/user"))
+            )
+            .unwrap(),
+            PathBuf::from("/xdg/svvm/plugins")
+        );
+    }
+
+    #[test]
+    fn relative_xdg_falls_back_to_home() {
+        assert_eq!(
+            svvm_plugins_dir_from(
+                Some(PathBuf::from("relative")),
+                Some(PathBuf::from("/home/user"))
+            )
+            .unwrap(),
+            PathBuf::from("/home/user/.local/share/svvm/plugins")
+        );
+        assert!(svvm_plugins_dir_from(None, None).is_err());
+    }
 }

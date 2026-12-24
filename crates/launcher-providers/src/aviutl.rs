@@ -313,6 +313,9 @@ pub fn parse_apm_packages(bytes: &[u8]) -> Result<Vec<Package>, ProviderError> {
                 changelog: None,
                 screenshots: Vec::new(),
                 release_dates: Vec::new(),
+                platforms: Vec::new(),
+                runtimes: Vec::new(),
+                api_version: None,
             }
         })
         .collect())

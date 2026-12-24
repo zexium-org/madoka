@@ -14,7 +14,7 @@ use launcher_core::{
 };
 use launcher_providers::{
     FreyaProvider, Http, HttpError, MacutlProvider, NeoutlProvider, Provider, ProviderError,
-    SvvmProvider, Ymm4Provider, ZeriumProvider, parse_ymm4_catalog,
+    SvvmProvider, Ymm4Provider, ZeriumProvider, parse_svvm_catalog, parse_ymm4_catalog,
 };
 use serde_json::{Value, json};
 use url::Url;
@@ -858,4 +858,78 @@ async fn freya_selects_the_linux_bundle_by_choice() {
         plan(1, Bundle::AppImage),
         Err(ProviderError::NoMatchingAsset { .. })
     ));
+}
+
+#[test]
+fn svvm_catalog_reads_platforms_author_runtimes_and_dependencies() {
+    let sha = "ab".repeat(32);
+    let json = format!(
+        r#"[
+          {{"id":"org.svvm.base","name":"Base","version":"1.0.0","description":"d",
+            "url":"https://raw.githubusercontent.com/code-onigiri/SVVM/main/plugins/dist/org.svvm.base.svvmp",
+            "sha256":"{sha}","author":"","api_version":2,"platforms":["any"],
+            "dependencies":[],"runtimes":[]}},
+          {{"id":"org.svvm.ext","name":"Ext","version":"2.0.0","description":"d",
+            "url":"https://raw.githubusercontent.com/code-onigiri/SVVM/main/plugins/dist/org.svvm.ext.svvmp",
+            "sha256":"{sha}","author":"SVVM","api_version":1,"platforms":["linux"],
+            "dependencies":["org.svvm.base"],"runtimes":["external","lua"]}}
+        ]"#
+    );
+    let packages = parse_svvm_catalog(json.as_bytes()).unwrap();
+    assert_eq!(packages.len(), 2);
+    assert_eq!(packages[0].author, "");
+    assert_eq!(packages[0].api_version, Some(2));
+    assert!(packages[0].notice.is_none());
+    assert_eq!(packages[1].platforms, ["linux"]);
+    assert_eq!(packages[1].runtimes, ["external", "lua"]);
+    assert_eq!(packages[1].dependencies, ["org.svvm.base"]);
+    assert!(packages[1].needs_external_runtime());
+    assert!(packages[1].notice.is_some());
+    assert_eq!(packages[1].latest_version(), Some("2.0.0"));
+    assert!(packages[1].supports_host(Host::Linux));
+    assert!(!packages[1].supports_host(Host::Windows));
+}
+
+#[test]
+fn svvm_catalog_rejects_bad_entries() {
+    for json in [
+        "[]",
+        r#"[{"id":"a/b","name":"N","version":"1","url":"https://example.com/x.svvmp"}]"#,
+        r#"[{"id":"a","name":"N","version":"1","url":"http://example.com/x.svvmp"}]"#,
+        r#"[{"id":"a","name":"N","version":"1","url":"https://example.com/x.svvmp","sha256":"zz"}]"#,
+        r#"[{"id":"a","name":"N","version":"1","url":"https://example.com/x.svvmp"},
+            {"id":"a","name":"N","version":"1","url":"https://example.com/y.svvmp"}]"#,
+    ] {
+        assert!(
+            matches!(
+                parse_svvm_catalog(json.as_bytes()),
+                Err(ProviderError::CatalogShapeChanged(_))
+            ),
+            "{json}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn svvm_package_plan_downloads_the_svvmp_with_hash() {
+    let sha = "cd".repeat(32);
+    let json = format!(
+        r#"[{{"id":"org.svvm.glow","name":"Glow","version":"1.0.0","description":"d",
+          "url":"https://raw.githubusercontent.com/code-onigiri/SVVM/main/plugins/dist/org.svvm.glow.svvmp",
+          "sha256":"{sha}","author":"SVVM","api_version":1,"platforms":["any"],
+          "dependencies":[],"runtimes":["wgsl"]}}]"#
+    );
+    let package = parse_svvm_catalog(json.as_bytes()).unwrap().remove(0);
+    let provider = SvvmProvider::new(FixtureHttp::new(Vec::<(String, Reply)>::new()));
+    let plan = provider.plan_install_package(&package).await.unwrap();
+    let InstallPlan::Download(artifacts) = plan else {
+        panic!("expected download");
+    };
+    assert_eq!(names(&artifacts), ["org.svvm.glow.svvmp"]);
+    assert!(artifacts[0].hash.is_some());
+    assert!(plan_is_verified(&artifacts));
+}
+
+fn plan_is_verified(artifacts: &[launcher_core::Artifact]) -> bool {
+    artifacts.iter().all(|artifact| artifact.hash.is_some())
 }
