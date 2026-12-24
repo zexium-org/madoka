@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256, Sha384};
 use url::Url;
 use xxhash_rust::xxh3::Xxh3;
 
-use crate::{Arch, Bundle, Edition, Host};
+use crate::{Arch, Bundle, Edition, Error, Host};
 
 const SHA256_DIGEST_PREFIX: &str = "sha256:";
 const SHA384_SRI_PREFIX: &str = "sha384-";
@@ -335,6 +335,12 @@ pub enum PackageSource {
     /// Page that the user opens in the browser.
     Web(Url),
     Recipe(Recipe),
+    /// `.svvmp` archive of the SVVM catalog. Installed below the shared SVVM plugin directory.
+    Svvm {
+        version: String,
+        url: Url,
+        hash: Option<Hash>,
+    },
 }
 
 impl PackageSource {
@@ -344,6 +350,7 @@ impl PackageSource {
             Self::GithubRepo { owner, repo } => format!("github:{owner}/{repo}"),
             Self::Web(url) => url.to_string(),
             Self::Recipe(recipe) => recipe.origin.label(),
+            Self::Svvm { url, .. } => url.to_string(),
         }
     }
 }
@@ -438,6 +445,15 @@ pub struct Package {
     /// Release dates (`YYYY-MM-DD`) of every version the catalog lists, newest first.
     #[serde(default)]
     pub release_dates: Vec<String>,
+    /// Operating systems the catalog declares, e.g. `any` or `linux`. Empty means undeclared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<String>,
+    /// Execution runtimes the catalog declares, e.g. `lua`, `wgsl`, `wasm`, `external`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtimes: Vec<String>,
+    /// Plugin API version the catalog declares.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_version: Option<u64>,
 }
 
 impl Package {
@@ -468,6 +484,9 @@ impl Package {
             changelog: None,
             screenshots: Vec::new(),
             release_dates: Vec::new(),
+            platforms: Vec::new(),
+            runtimes: Vec::new(),
+            api_version: None,
         }
     }
 
@@ -489,9 +508,37 @@ impl Package {
     pub fn latest_version(&self) -> Option<&str> {
         match &self.source {
             PackageSource::Recipe(recipe) => Some(&recipe.version),
+            PackageSource::Svvm { version, .. } => Some(version),
             PackageSource::GithubRepo { .. } => self.updated.as_deref(),
             PackageSource::Web(_) => None,
         }
+    }
+
+    /// Whether the declared platforms include `host`. Undeclared and `any` include every host.
+    #[must_use]
+    pub fn supports_host(&self, host: Host) -> bool {
+        if self.platforms.is_empty() {
+            return true;
+        }
+        let name = match host {
+            Host::Windows => "windows",
+            Host::Linux => "linux",
+            Host::MacOs => "macos",
+        };
+        self.platforms.iter().any(|platform| {
+            let platform = platform.trim().to_ascii_lowercase();
+            platform == "any"
+                || platform == name
+                || (host == Host::MacOs && matches!(platform.as_str(), "darwin" | "mac" | "osx"))
+        })
+    }
+
+    /// Whether the plugin needs a runtime that the editor does not provide.
+    #[must_use]
+    pub fn needs_external_runtime(&self) -> bool {
+        self.runtimes
+            .iter()
+            .any(|runtime| runtime.trim().eq_ignore_ascii_case("external"))
     }
 }
 
@@ -536,4 +583,46 @@ pub fn commons_url(commons_id: &str) -> Option<Url> {
         return None;
     }
     Url::parse(&format!("{COMMONS_WORKS_URL}{id}")).ok()
+}
+
+/// Dependencies of `root` in installation order (deepest first), without `root` itself.
+/// Each dependency appears once.
+///
+/// # Errors
+///
+/// Returns `Error::DependencyNotFound` when a dependency is absent from `packages`,
+/// and `Error::DependencyCycle` when the dependencies form a cycle.
+pub fn resolve_dependencies(packages: &[Package], root: &Package) -> Result<Vec<Package>, Error> {
+    fn visit(
+        packages: &[Package],
+        package: &Package,
+        state: &mut std::collections::HashMap<String, u8>,
+        order: &mut Vec<Package>,
+    ) -> Result<(), Error> {
+        match state.get(&package.id) {
+            Some(2) => return Ok(()),
+            Some(_) => return Err(Error::DependencyCycle(package.id.clone())),
+            None => {}
+        }
+        state.insert(package.id.clone(), 1);
+        for dependency in &package.dependencies {
+            let found = packages
+                .iter()
+                .find(|candidate| &candidate.id == dependency)
+                .ok_or_else(|| Error::DependencyNotFound(dependency.clone()))?;
+            visit(packages, found, state, order)?;
+        }
+        state.insert(package.id.clone(), 2);
+        order.push(package.clone());
+        Ok(())
+    }
+    let mut order = Vec::new();
+    visit(
+        packages,
+        root,
+        &mut std::collections::HashMap::new(),
+        &mut order,
+    )?;
+    order.retain(|package| package.id != root.id);
+    Ok(order)
 }

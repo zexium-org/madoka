@@ -468,6 +468,9 @@ fn package_of(entry: RawEntry, fallback: &Url) -> Package {
         notice,
         screenshots,
         release_dates,
+        platforms: Vec::new(),
+        runtimes: Vec::new(),
+        api_version: None,
     }
 }
 

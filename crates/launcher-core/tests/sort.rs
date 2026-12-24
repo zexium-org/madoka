@@ -3,7 +3,9 @@
     reason = "test helpers outside #[test] functions may panic"
 )]
 
-use launcher_core::{Package, PackageSource, SortOrder, TREND_DAYS, sort_packages};
+use launcher_core::{
+    Error, Package, PackageSource, SortOrder, TREND_DAYS, resolve_dependencies, sort_packages,
+};
 use time::{Date, Month};
 use url::Url;
 
@@ -96,4 +98,31 @@ fn ties_fall_back_to_name_then_id() {
     ] {
         assert_eq!(ids(&catalog, order), ["a", "b"]);
     }
+}
+
+#[test]
+fn resolve_dependencies_orders_deepest_first_and_dedupes() {
+    let catalog = [
+        package("a", &["b", "c"], &[]),
+        package("b", &["d"], &[]),
+        package("c", &["d"], &[]),
+        package("d", &[], &[]),
+    ];
+    let resolved = resolve_dependencies(&catalog, &catalog[0]).unwrap();
+    let ids: Vec<&str> = resolved.iter().map(|package| package.id.as_str()).collect();
+    assert_eq!(ids, ["d", "b", "c"]);
+}
+
+#[test]
+fn resolve_dependencies_rejects_cycles_and_missing() {
+    let cyclic = [package("a", &["b"], &[]), package("b", &["a"], &[])];
+    assert!(matches!(
+        resolve_dependencies(&cyclic, &cyclic[0]),
+        Err(Error::DependencyCycle(_))
+    ));
+    let missing = [package("a", &["gone"], &[])];
+    assert!(matches!(
+        resolve_dependencies(&missing, &missing[0]),
+        Err(Error::DependencyNotFound(id)) if id == "gone"
+    ));
 }

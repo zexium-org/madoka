@@ -35,7 +35,7 @@ pub use macutl::MacutlProvider;
 pub use neoutl::NeoutlProvider;
 pub use provider::{Provider, Versions};
 pub use registry::{MadokaProvider, has_catalog, has_provider};
-pub use svvm::SvvmProvider;
+pub use svvm::{SvvmProvider, parse_svvm_catalog};
 pub use updater::SelfUpdater;
 pub use ymm4::{Ymm4Provider, parse_ymm4_catalog};
 pub use zerium::ZeriumProvider;

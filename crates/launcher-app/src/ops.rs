@@ -7,8 +7,8 @@ use launcher_core::{
     AppSelection, AppVersion, Arch, Bundle, Config, Edition, Error, Fetcher, Host, InstallPlan,
     Installer, Instance, InstanceConfig, InstanceId, InstanceLocks, InstanceStore, Kind, Launched,
     NewInstance, PROBE_WINDOW, Package, PackageSource, PluginRecord, ProgressSink, TaskBoard,
-    TaskHandle, detect_version, open_directory, portable_root, set_portable, zip_entry_names,
-    zip_read_entry,
+    TaskHandle, detect_version, open_directory, portable_root, resolve_dependencies, set_portable,
+    zip_entry_names, zip_read_entry,
 };
 use launcher_providers::au2pkg::{build_au2pkg_steps, collect_au2pkg_files, is_au2pkg_filename};
 use launcher_providers::{
@@ -1108,7 +1108,60 @@ impl Services {
     ) -> Result<(), OpError> {
         let _guard = self.locks.lock(id).await;
         handle.running(0, WRITE_STEPS);
+        if !package.supports_host(self.host) {
+            return Err(OpError::Unsupported(format!(
+                "{}: platforms {}",
+                package.name,
+                package.platforms.join(", ")
+            )));
+        }
+        self.install_dependencies(handle, id, package).await?;
         self.install_planned(handle, id, package, plan).await
+    }
+
+    /// Installs the catalog dependencies of `package` that the instance lacks
+    /// or holds at another version, deepest first. A dependency that needs the
+    /// browser window fails the installation instead of being skipped.
+    async fn install_dependencies(
+        &self,
+        handle: &TaskHandle,
+        id: InstanceId,
+        package: &Package,
+    ) -> Result<(), OpError> {
+        if package.dependencies.is_empty() {
+            return Ok(());
+        }
+        let store = self.store.clone();
+        let instance = blocking(move || store.load(id)).await?;
+        let kind = instance.config.kind;
+        let catalog = self.clone().catalog(kind, false).await?;
+        let dependencies = resolve_dependencies(&catalog, package)?;
+        let provider = MadokaProvider::for_kind(kind, self.http())?;
+        for dependency in dependencies {
+            if !dependency.supports_host(self.host) {
+                return Err(OpError::Unsupported(format!(
+                    "{}: platforms {}",
+                    dependency.name,
+                    dependency.platforms.join(", ")
+                )));
+            }
+            let current = instance
+                .config
+                .plugins
+                .iter()
+                .find(|record| record.id == dependency.id)
+                .map(|record| record.version.as_str());
+            if current.is_some() && current == dependency.latest_version() {
+                continue;
+            }
+            let plan = provider.plan_install_package(&dependency).await?;
+            if needs_browser(&plan) {
+                return Err(OpError::Unsupported(dependency.name.clone()));
+            }
+            info!(%id, package = %dependency.id, "install dependency");
+            self.install_planned(handle, id, &dependency, plan).await?;
+        }
+        Ok(())
     }
 
     /// Runs `plan` for `package`. The caller holds the lock of the instance.
@@ -1347,6 +1400,38 @@ impl Services {
                 return;
             }
         };
+        if kind == Kind::Svvm {
+            let installer = Arc::clone(&self.installer);
+            let store = self.store.clone();
+            let found = blocking(move || {
+                let mut found = Vec::new();
+                for package in &packages {
+                    if installer.svvm_plugin_present(&package.id) {
+                        let record = PluginRecord {
+                            id: package.id.clone(),
+                            version: package
+                                .latest_version()
+                                .unwrap_or(UNKNOWN_VERSION)
+                                .to_owned(),
+                            source: package.source.label(),
+                            files: Vec::new(),
+                            paused: false,
+                            uninstall_steps: Vec::new(),
+                        };
+                        if store.add_or_update_plugin(id, record).is_ok() {
+                            found.push(package.name.clone());
+                        }
+                    }
+                }
+                Ok::<Vec<String>, Error>(found)
+            })
+            .await;
+            match found {
+                Ok(found) => info!(%id, count = found.len(), "svvm plugins registered"),
+                Err(error) => warn!(%id, %error, "svvm plugin scan failed"),
+            }
+            return;
+        }
         match self
             .clone()
             .scan_and_register_manual_plugins(id, packages)

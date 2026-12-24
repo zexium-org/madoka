@@ -68,6 +68,12 @@ pub enum Error {
     IdMismatch { dir: InstanceId, file: InstanceId },
     #[error("archive contains no files")]
     EmptyArchive,
+    #[error("archive has no plugin.toml at its root")]
+    MissingPluginManifest,
+    #[error("plugin dependency cycle: {0}")]
+    DependencyCycle(String),
+    #[error("plugin dependency {0} is not in the catalog")]
+    DependencyNotFound(String),
     #[error("executable of {kind:?} not found under {dir}")]
     ExecutableNotFound { kind: Kind, dir: PathBuf },
     #[error("{exe} exited with {status}\n{log}")]

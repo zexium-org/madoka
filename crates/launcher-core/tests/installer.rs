@@ -1276,3 +1276,117 @@ async fn update_app_rejects_an_empty_archive_and_keeps_the_old_app() {
         b"old exe"
     );
 }
+
+fn svvm_package(id: &str) -> Package {
+    let url = Url::parse(&format!(
+        "https://raw.githubusercontent.com/code-onigiri/SVVM/main/plugins/dist/{id}.svvmp"
+    ))
+    .unwrap();
+    Package::simple(
+        id,
+        id,
+        url.clone(),
+        PackageSource::Svvm {
+            version: "1.0.0".to_owned(),
+            url,
+            hash: None,
+        },
+    )
+}
+
+#[tokio::test]
+async fn svvm_package_installs_updates_and_removes_in_shared_dir() {
+    let root = TempDir::new().unwrap();
+    let shared = TempDir::new().unwrap();
+    let instance = InstanceStore::new(root.path())
+        .create(
+            NewInstance {
+                name: "main".to_owned(),
+                kind: Kind::Svvm,
+                edition: Edition::Normal,
+                bundle: launcher_core::Bundle::Archive,
+                app_version: "v1".to_owned(),
+                group: None,
+            },
+            Host::Linux,
+        )
+        .unwrap();
+    let installer = Installer::new(root.path(), FakeFetcher::default())
+        .with_svvm_plugins_dir(shared.path().join("svvm/plugins"));
+    let package = svvm_package("org.svvm.glow");
+    let bytes = zip_bytes(&[("plugin.toml", b"id=1"), ("glow.wgsl", b"v1")]);
+    installer.fetcher().set(bytes.clone());
+    let record = installer
+        .install_package(
+            instance.config.id,
+            &package,
+            "1.0.0",
+            &artifact("org.svvm.glow.svvmp", &bytes),
+            &NoProgress,
+        )
+        .await
+        .unwrap();
+    let dest = shared.path().join("svvm/plugins/org.svvm.glow");
+    assert_eq!(fs::read(dest.join("plugin.toml")).unwrap(), b"id=1");
+    assert_eq!(record.files, ["plugin.toml", "glow.wgsl"]);
+    assert!(installer.svvm_plugin_present("org.svvm.glow"));
+
+    // Update replaces the tree; files of the old version do not stay behind.
+    let bytes = zip_bytes(&[("plugin.toml", b"id=2"), ("new.lua", b"v2")]);
+    installer.fetcher().set(bytes.clone());
+    installer
+        .install_package(
+            instance.config.id,
+            &package,
+            "2.0.0",
+            &artifact("org.svvm.glow.svvmp", &bytes),
+            &NoProgress,
+        )
+        .await
+        .unwrap();
+    assert_eq!(fs::read(dest.join("plugin.toml")).unwrap(), b"id=2");
+    assert!(!dest.join("glow.wgsl").exists());
+
+    installer
+        .remove_package(instance.config.id, "org.svvm.glow")
+        .unwrap();
+    assert!(!dest.exists());
+    let reloaded = InstanceStore::new(root.path())
+        .load(instance.config.id)
+        .unwrap();
+    assert!(reloaded.config.plugins.is_empty());
+}
+
+#[tokio::test]
+async fn svvm_package_without_root_manifest_is_rejected_without_writes() {
+    let root = TempDir::new().unwrap();
+    let shared = TempDir::new().unwrap();
+    let instance = InstanceStore::new(root.path())
+        .create(
+            NewInstance {
+                name: "main".to_owned(),
+                kind: Kind::Svvm,
+                edition: Edition::Normal,
+                bundle: launcher_core::Bundle::Archive,
+                app_version: "v1".to_owned(),
+                group: None,
+            },
+            Host::Linux,
+        )
+        .unwrap();
+    let installer = Installer::new(root.path(), FakeFetcher::default())
+        .with_svvm_plugins_dir(shared.path().join("plugins"));
+    let bytes = zip_bytes(&[("nested/plugin.toml", b"id=1"), ("other.txt", b"x")]);
+    installer.fetcher().set(bytes.clone());
+    let result = installer
+        .install_package(
+            instance.config.id,
+            &svvm_package("org.svvm.bad"),
+            "1.0.0",
+            &artifact("org.svvm.bad.svvmp", &bytes),
+            &NoProgress,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::MissingPluginManifest)));
+    assert!(!shared.path().join("plugins/org.svvm.bad").exists());
+}

@@ -24,7 +24,7 @@ pub const fn has_provider(kind: Kind) -> bool {
 /// Kinds whose `Provider::catalog` returns packages.
 #[must_use]
 pub const fn has_catalog(kind: Kind) -> bool {
-    matches!(kind, Kind::Aviutl | Kind::Aviutl2 | Kind::Ymm4)
+    matches!(kind, Kind::Aviutl | Kind::Aviutl2 | Kind::Ymm4 | Kind::Svvm)
 }
 
 /// Dispatches `Provider` calls by `Kind`. `Provider` is not object-safe.
