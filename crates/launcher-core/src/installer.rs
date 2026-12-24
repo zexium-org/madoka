@@ -876,16 +876,21 @@ mod svvm_path_tests {
     use super::svvm_plugins_dir_from;
     use std::path::PathBuf;
 
+    /// `/xdg` is not absolute on Windows (no drive), so give it one there.
+    fn absolute(unix: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(format!("C:{}", unix.replace('/', "\\")))
+        } else {
+            PathBuf::from(unix)
+        }
+    }
+
     #[test]
     fn xdg_data_home_wins() {
         assert_eq!(
-            svvm_plugins_dir_from(
-                Some(PathBuf::from("/xdg")),
-                Some(PathBuf::from("/home/user")),
-                None
-            )
-            .unwrap(),
-            PathBuf::from("/xdg/svvm/plugins")
+            svvm_plugins_dir_from(Some(absolute("/xdg")), Some(absolute("/home/user")), None)
+                .unwrap(),
+            absolute("/xdg/svvm/plugins")
         );
     }
 
@@ -894,11 +899,11 @@ mod svvm_path_tests {
         assert_eq!(
             svvm_plugins_dir_from(
                 Some(PathBuf::from("relative")),
-                Some(PathBuf::from("/home/user")),
+                Some(absolute("/home/user")),
                 None
             )
             .unwrap(),
-            PathBuf::from("/home/user/.local/share/svvm/plugins")
+            absolute("/home/user/.local/share/svvm/plugins")
         );
         assert!(svvm_plugins_dir_from(None, None, None).is_err());
     }
@@ -907,18 +912,18 @@ mod svvm_path_tests {
     fn user_profile_falls_back_when_home_is_unset() {
         // Windows normally has no HOME; USERPROFILE is the home directory.
         assert_eq!(
-            svvm_plugins_dir_from(None, None, Some(PathBuf::from("/users/user"))).unwrap(),
-            PathBuf::from("/users/user/.local/share/svvm/plugins")
+            svvm_plugins_dir_from(None, None, Some(absolute("/users/user"))).unwrap(),
+            absolute("/users/user/.local/share/svvm/plugins")
         );
         // HOME wins when both are set, and a relative USERPROFILE is ignored.
         assert_eq!(
             svvm_plugins_dir_from(
                 None,
-                Some(PathBuf::from("/home/user")),
-                Some(PathBuf::from("/users/user"))
+                Some(absolute("/home/user")),
+                Some(absolute("/users/user"))
             )
             .unwrap(),
-            PathBuf::from("/home/user/.local/share/svvm/plugins")
+            absolute("/home/user/.local/share/svvm/plugins")
         );
         assert!(svvm_plugins_dir_from(None, None, Some(PathBuf::from("relative"))).is_err());
     }
