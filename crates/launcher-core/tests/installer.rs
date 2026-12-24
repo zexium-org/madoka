@@ -223,15 +223,31 @@ async fn install_app_extracts_tree() {
 #[tokio::test]
 async fn install_app_takes_the_app_of_a_velopack_package() {
     let f = fixture(Kind::Zerium);
-    let bytes = zip_bytes(&[
+    // On macOS the installed bundle is ad-hoc signed, so the fixture must be
+    // signable: a real Mach-O executable and an Info.plist naming it. A text
+    // file named `zerium` and a stray `zerium.exe` in the bundle root make
+    // `codesign` fail, which is a fixture defect, not an installer one.
+    let exe = if cfg!(target_os = "macos") {
+        fs::read(std::env::current_exe().unwrap()).unwrap()
+    } else {
+        b"exe".to_vec()
+    };
+    let plist: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+        <plist version=\"1.0\"><dict>\
+        <key>CFBundleExecutable</key><string>zerium</string></dict></plist>";
+    let mut entries: Vec<(&str, &[u8])> = vec![
         ("zerium.nuspec", b"spec"),
-        ("lib/app/Contents/MacOS/zerium", b"exe"),
-        ("lib/app/zerium.exe", b"exe"),
+        ("lib/app/Contents/MacOS/zerium", &exe),
+        ("lib/app/Contents/Info.plist", plist),
         ("lib/app/Contents/MacOS/UpdateMac", b"updater"),
         ("lib/app/Contents/MacOS/sq.version.__symlink", b"link"),
         ("lib/app/Squirrel.exe", b"updater"),
         ("lib/app/Zerium_ExecutionStub.exe", b"stub"),
-    ]);
+    ];
+    if !cfg!(target_os = "macos") {
+        entries.push(("lib/app/zerium.exe", b"exe"));
+    }
+    let bytes = zip_bytes(&entries);
     f.installer.fetcher().set(bytes.clone());
     f.installer
         .install_app(
@@ -248,10 +264,18 @@ async fn install_app_takes_the_app_of_a_velopack_package() {
     } else {
         app.clone()
     };
-    assert_eq!(
-        all_files(&app),
-        [root.join("Contents/MacOS/zerium"), root.join("zerium.exe"),]
-    );
+    let mut expected = vec![
+        root.join("Contents/Info.plist"),
+        root.join("Contents/MacOS/zerium"),
+    ];
+    if cfg!(target_os = "macos") {
+        // Ad-hoc signing seals the bundle.
+        expected.push(root.join("Contents/_CodeSignature/CodeResources"));
+    } else {
+        expected.push(root.join("zerium.exe"));
+    }
+    expected.sort();
+    assert_eq!(all_files(&app), expected);
 }
 
 #[tokio::test]
