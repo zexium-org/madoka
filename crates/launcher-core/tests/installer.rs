@@ -1390,3 +1390,51 @@ async fn svvm_package_without_root_manifest_is_rejected_without_writes() {
     assert!(matches!(result, Err(Error::MissingPluginManifest)));
     assert!(!shared.path().join("plugins/org.svvm.bad").exists());
 }
+
+#[tokio::test]
+async fn svvm_remove_keeps_shared_dir_when_an_instance_fails_to_load() {
+    let root = TempDir::new().unwrap();
+    let shared = TempDir::new().unwrap();
+    let instance = InstanceStore::new(root.path())
+        .create(
+            NewInstance {
+                name: "main".to_owned(),
+                kind: Kind::Svvm,
+                edition: Edition::Normal,
+                bundle: launcher_core::Bundle::Archive,
+                app_version: "v1".to_owned(),
+                group: None,
+            },
+            Host::Linux,
+        )
+        .unwrap();
+    let installer = Installer::new(root.path(), FakeFetcher::default())
+        .with_svvm_plugins_dir(shared.path().join("plugins"));
+    let bytes = zip_bytes(&[("plugin.toml", b"id=1")]);
+    installer.fetcher().set(bytes.clone());
+    installer
+        .install_package(
+            instance.config.id,
+            &svvm_package("org.svvm.glow"),
+            "1.0.0",
+            &artifact("org.svvm.glow.svvmp", &bytes),
+            &NoProgress,
+        )
+        .await
+        .unwrap();
+    // An instance directory that cannot be loaded might still record the
+    // plugin, so removal must keep the shared directory (fail closed).
+    fs::create_dir_all(
+        root.path()
+            .join("instances/00000000-0000-4000-8000-000000000001"),
+    )
+    .unwrap();
+    installer
+        .remove_package(instance.config.id, "org.svvm.glow")
+        .unwrap();
+    assert!(shared.path().join("plugins/org.svvm.glow").exists());
+    let reloaded = InstanceStore::new(root.path())
+        .load(instance.config.id)
+        .unwrap();
+    assert!(reloaded.config.plugins.is_empty());
+}

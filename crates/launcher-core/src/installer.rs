@@ -106,7 +106,8 @@ impl<F: Fetcher> Installer<F> {
     ///
     /// # Errors
     ///
-    /// Returns `Error::DataDirUnavailable` when neither `XDG_DATA_HOME` nor `HOME` is set.
+    /// Returns `Error::DataDirUnavailable` when none of `XDG_DATA_HOME`, `HOME`,
+    /// or `USERPROFILE` (the Windows home directory) is set.
     pub fn svvm_plugins_dir(&self) -> Result<PathBuf, Error> {
         if let Some(dir) = &self.svvm_plugins_dir {
             return Ok(dir.clone());
@@ -114,6 +115,7 @@ impl<F: Fetcher> Installer<F> {
         svvm_plugins_dir_from(
             std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
             std::env::var_os("HOME").map(PathBuf::from),
+            std::env::var_os("USERPROFILE").map(PathBuf::from),
         )
     }
 
@@ -532,9 +534,13 @@ impl<F: Fetcher> Installer<F> {
         if instance.config.kind == Kind::Svvm {
             ensure_single_component(plugin_id)?;
             // The plugin directory is shared: keep it while another SVVM
-            // instance still records the plugin.
-            let shared = self.store.list().is_ok_and(|listing| {
-                listing.instances.iter().any(|other| {
+            // instance still records the plugin. Fail closed: a listing
+            // error aborts the removal, and an instance that fails to load
+            // might record the plugin, so its presence also keeps the
+            // directory (the record of this instance is still removed).
+            let listing = self.store.list()?;
+            let shared = !listing.failures.is_empty()
+                || listing.instances.iter().any(|other| {
                     other.config.id != id
                         && other.config.kind == Kind::Svvm
                         && other
@@ -542,8 +548,7 @@ impl<F: Fetcher> Installer<F> {
                             .plugins
                             .iter()
                             .any(|plugin| plugin.id == plugin_id)
-                })
-            });
+                });
             if !shared {
                 let dest = self.svvm_plugins_dir()?.join(plugin_id);
                 match fs::remove_dir_all(&dest) {
@@ -833,14 +838,18 @@ fn relative_files(app_dir: &Path, files: &[PathBuf]) -> Result<Vec<String>, Erro
 
 /// `$XDG_DATA_HOME/svvm/plugins`, falling back to `~/.local/share/svvm/plugins`.
 /// A relative `XDG_DATA_HOME` is ignored, as the XDG specification requires.
+/// Windows normally has no `HOME`, so `USERPROFILE` serves as the home
+/// directory there.
 fn svvm_plugins_dir_from(
     xdg_data_home: Option<PathBuf>,
     home: Option<PathBuf>,
+    user_profile: Option<PathBuf>,
 ) -> Result<PathBuf, Error> {
     if let Some(dir) = xdg_data_home.filter(|dir| dir.is_absolute()) {
         return Ok(dir.join("svvm").join("plugins"));
     }
-    home.filter(|dir| dir.is_absolute())
+    home.or(user_profile)
+        .filter(|dir| dir.is_absolute())
         .map(|dir| {
             dir.join(".local")
                 .join("share")
@@ -872,7 +881,8 @@ mod svvm_path_tests {
         assert_eq!(
             svvm_plugins_dir_from(
                 Some(PathBuf::from("/xdg")),
-                Some(PathBuf::from("/home/user"))
+                Some(PathBuf::from("/home/user")),
+                None
             )
             .unwrap(),
             PathBuf::from("/xdg/svvm/plugins")
@@ -884,11 +894,32 @@ mod svvm_path_tests {
         assert_eq!(
             svvm_plugins_dir_from(
                 Some(PathBuf::from("relative")),
-                Some(PathBuf::from("/home/user"))
+                Some(PathBuf::from("/home/user")),
+                None
             )
             .unwrap(),
             PathBuf::from("/home/user/.local/share/svvm/plugins")
         );
-        assert!(svvm_plugins_dir_from(None, None).is_err());
+        assert!(svvm_plugins_dir_from(None, None, None).is_err());
+    }
+
+    #[test]
+    fn user_profile_falls_back_when_home_is_unset() {
+        // Windows normally has no HOME; USERPROFILE is the home directory.
+        assert_eq!(
+            svvm_plugins_dir_from(None, None, Some(PathBuf::from("/users/user"))).unwrap(),
+            PathBuf::from("/users/user/.local/share/svvm/plugins")
+        );
+        // HOME wins when both are set, and a relative USERPROFILE is ignored.
+        assert_eq!(
+            svvm_plugins_dir_from(
+                None,
+                Some(PathBuf::from("/home/user")),
+                Some(PathBuf::from("/users/user"))
+            )
+            .unwrap(),
+            PathBuf::from("/home/user/.local/share/svvm/plugins")
+        );
+        assert!(svvm_plugins_dir_from(None, None, Some(PathBuf::from("relative"))).is_err());
     }
 }
