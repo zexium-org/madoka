@@ -1151,7 +1151,10 @@ impl Services {
                 .iter()
                 .find(|record| record.id == dependency.id)
                 .map(|record| record.version.as_str());
-            if current.is_some() && current == dependency.latest_version() {
+            // SVVM plugins live in a shared directory outside the instance:
+            // a matching record alone does not prove the plugin is there.
+            let present = kind != Kind::Svvm || self.installer.svvm_plugin_present(&dependency.id);
+            if present && current.is_some() && current == dependency.latest_version() {
                 continue;
             }
             let plan = provider.plan_install_package(&dependency).await?;
