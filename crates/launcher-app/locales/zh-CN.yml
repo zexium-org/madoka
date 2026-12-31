@@ -218,3 +218,5 @@ self_update_disabled_macos: "macOS 上启动器不会自我更新，已打开发
 min_os_unsupported: "此应用需要 macOS %{required} 或更高版本。"
 gatekeeper_hint: "启动失败。若 Gatekeeper 拦截了应用，请在“系统设置 > 隐私与安全性”中允许。"
 coming_soon: "Coming soon"
+show_more: "显示更多"
+preview: "预览"
