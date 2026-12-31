@@ -14,13 +14,13 @@ const TEMP_EXTENSION: &str = "toml.tmp";
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github_token: Option<String>,
-    /// Name of an `iced::Theme`, as printed by its `Display` implementation.
+    /// Theme name: "Light" or "Dark".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     /// Custom primary theme color in `#RRGGBB` format. `None` selects the default Trust Blue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_color: Option<String>,
-    /// Family name of the UI font. `None` selects the iced default.
+    /// Family name of the UI font. `None` selects the system default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
     /// Selected locale code (e.g. "ja", "en", "ko", "zh-CN", "zh-TW").

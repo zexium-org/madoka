@@ -293,9 +293,8 @@ impl ShellApp {
     #[must_use]
     pub fn new(fonts: FontSystem, services: Services, waker: Waker) -> Self {
         strings::set_locale(services.locale());
-        // iced 版は "Light"/"Dark"、旧 contixion 版は小文字を保存していた。
-        // どちらで書かれていても読めるよう大小を無視する。未指定は Dark
-        // (iced 版の既定)。
+        // 保存形式は "Light"/"Dark" だが、小文字で書かれた旧設定も
+        // 読めるよう大小を無視する。未指定は Dark。
         let theme = if services
             .theme_name()
             .is_some_and(|name| name.eq_ignore_ascii_case("light"))
@@ -305,8 +304,7 @@ impl ShellApp {
             Theme::Dark
         };
         contixion::tokens::set_accent_seed(screens::accent_seed(services.theme_color()));
-        // idle 時も deeplink の poll が進むよう、iced 版の 250ms subscription
-        // 相当で定期的に起こす。`Waker::wake` は失敗を返さないため、
+        // idle 時も deeplink の poll が進むよう、250ms 周期で起こす。`Waker::wake` は失敗を返さないため、
         // スレッドはプロセス終了まで生きる。
         {
             let waker = waker.clone();
@@ -682,7 +680,7 @@ impl ShellApp {
             Slot::DarkMode => {
                 let dark = self.settings.dark.is_selected;
                 self.theme = if dark { Theme::Dark } else { Theme::Light };
-                // 保存形式は iced 版の "Light"/"Dark" に統一する。
+                // 保存形式は "Light"/"Dark"。
                 let name = if dark { "Dark" } else { "Light" }.to_owned();
                 self.save(move |services| services.save_theme(name));
             }

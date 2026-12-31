@@ -1,38 +1,23 @@
-mod app;
-mod screen;
-mod style;
-mod theme_palette;
+//! 入口。単一インスタンス判定、logging、Services の順に初期化する。
 
 use std::process::ExitCode;
 
-use app::App;
-use iced::window;
 use launcher_app::ops::Services;
-use launcher_app::{deeplink, logging, strings};
+use launcher_app::{deeplink, logging, shell};
 use launcher_core::default_root;
-use tracing::{error, info, warn};
-
-const ICON_RGBA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba"));
-#[cfg(target_os = "linux")]
-const APPLICATION_ID: &str = "Madoka-Launcher";
+use tracing::{error, info};
 
 fn main() -> ExitCode {
     let Some(root) = default_root() else {
         eprintln!("data directory is unavailable");
         return ExitCode::FAILURE;
     };
-
-    // If launched with a deep link URL, try sending it to an already running instance.
-    // Without a URL, the running instance only comes to the front.
     let url = deeplink::url_from_args().unwrap_or_else(|| deeplink::FOCUS_URL.to_owned());
     if deeplink::try_send_to_running(&url) {
         info!("forwarded URL to running instance, exiting: {url}");
         return ExitCode::SUCCESS;
     }
-
-    // Initialize IPC listener and OS scheme handler
     deeplink::init();
-
     let log = logging::init(&root);
     info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -47,16 +32,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let font = style::font_of(services.font_name());
-    let result = iced::application(move || App::new(services.clone()), App::update, App::view)
-        .title(strings::APP_TITLE)
-        .window(window_settings())
-        .font(style::ICON_FONT_BYTES)
-        .default_font(font)
-        .theme(App::theme)
-        .subscription(|_| App::subscription())
-        .run();
-    match result {
+    match shell::run_shell(services) {
         Ok(()) => {
             info!("exit");
             ExitCode::SUCCESS
@@ -65,21 +41,5 @@ fn main() -> ExitCode {
             error!(%error, "application failed");
             ExitCode::FAILURE
         }
-    }
-}
-
-fn window_settings() -> window::Settings {
-    let side = u32::try_from((ICON_RGBA.len() / 4).isqrt()).unwrap_or(0);
-    let icon = window::icon::from_rgba(ICON_RGBA.to_vec(), side, side)
-        .inspect_err(|error| warn!(%error, "window icon"))
-        .ok();
-    window::Settings {
-        icon,
-        #[cfg(target_os = "linux")]
-        platform_specific: window::settings::PlatformSpecific {
-            application_id: APPLICATION_ID.to_owned(),
-            ..Default::default()
-        },
-        ..Default::default()
     }
 }

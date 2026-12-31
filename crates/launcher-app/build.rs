@@ -1,6 +1,6 @@
-//! Renders `assets/Madoka.svg` into `$OUT_DIR/icon.rgba` (256x256, straight alpha) for the window icon.
-//! On Windows targets it also embeds the same image as the executable icon (resource ordinal 1).
-//! On macOS targets it also writes `$OUT_DIR/icon.icns`, which `scripts/package-macos.sh` puts in the bundle.
+//! Renders `assets/Madoka.svg` for the executable icon.
+//! On Windows targets it embeds the image as the executable icon (resource ordinal 1).
+//! On macOS targets it writes `$OUT_DIR/icon.icns`, which `scripts/package-macos.sh` puts in the bundle.
 //! The SVG renders without text and without raster images.
 
 use std::env;
@@ -13,7 +13,6 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Resolvers, Tree};
 
 const SOURCE: &str = "../../assets/Madoka.svg";
-const WINDOW_ICON_SIDE: u16 = 256;
 const EXECUTABLE_ICON_SIDES: [u16; 7] = [16, 24, 32, 48, 64, 128, 256];
 const ICO_HEADER_BYTES: u32 = 6;
 const ICO_ENTRY_BYTES: u32 = 16;
@@ -38,11 +37,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tree = context(
         "parse assets/Madoka.svg",
         Tree::from_data(&svg, &options, &Resolvers::default()),
-    )?;
-    let icon = render(&tree, WINDOW_ICON_SIDE)?;
-    context(
-        "write icon.rgba",
-        fs::write(out.join("icon.rgba"), rgba(&icon)),
     )?;
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => embed_executable_icon(&tree, &out)?,
@@ -76,17 +70,6 @@ fn render(tree: &Tree, side: u16) -> Result<Pixmap, Box<dyn Error>> {
     };
     resvg::render(tree, transform, &mut pixmap.as_mut());
     Ok(pixmap)
-}
-
-fn rgba(pixmap: &Pixmap) -> Vec<u8> {
-    pixmap
-        .pixels()
-        .iter()
-        .flat_map(|pixel| {
-            let color = pixel.demultiply();
-            [color.red(), color.green(), color.blue(), color.alpha()]
-        })
-        .collect()
 }
 
 fn embed_executable_icon(tree: &Tree, out: &Path) -> Result<(), Box<dyn Error>> {
