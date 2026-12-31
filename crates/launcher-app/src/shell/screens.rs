@@ -1,11 +1,14 @@
-//! 一覧以外の画面 (段2スライスA: Settings / Tasks。NewInstance は別モジュール、Edit は別モジュール)。
+//! 一覧以外の画面 (Settings / Tasks。NewInstance は別モジュール、Edit は別モジュール)。
 //!
-//! 設定項目は1行1項目・保存は項目ごとに1つ。主操作の重複は置かない。
+//! 設定は節ごとにまとめ、1行1項目・操作は右端に揃える。保存ボタンは
+//! 置かず、変更を即時に反映する。各項目にアイコンを添える。
 
+use contixion::icons::IconName;
 use contixion::widget::Widgets;
 use contixion::widgets::view::View;
 use contixion::widgets::{
-    MenuItemData, MenuState, PickerState, ProgressBarState, SwitchState, TextFieldState,
+    MenuItemData, MenuState, PickerState, ProgressBarState, SwatchGroupItem, SwatchGroupState,
+    SwitchState, TextFieldState,
 };
 use launcher_core::{Progress, TaskState};
 use rust_i18n::t;
@@ -29,7 +32,7 @@ pub(super) const THEME_PRESETS: &[(&str, &str)] = &[
 ];
 
 const BYTES_PER_MIB: u128 = 1_048_576;
-const LABEL_W: f32 = 200.0;
+const CONTENT_W: f32 = 820.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum UpdateState {
@@ -54,26 +57,64 @@ pub(super) struct SettingsState {
     pub(super) font: Option<String>,
     pub(super) font_default_label: String,
     pub(super) locale: Locale,
+    pub(super) locale_picker: PickerState,
+    pub(super) locale_menu: MenuState,
+    pub(super) theme_swatches: SwatchGroupState,
+    /// 即時反映済みの値。入力欄との差分で変更を検出する。
+    pub(super) saved_token: String,
+    pub(super) saved_dns: String,
+    pub(super) saved_theme_hex: String,
     pub(super) update: UpdateState,
 }
 
 impl SettingsState {
     pub(super) fn new(services: &Services, dark: bool) -> Self {
+        let token = services.token().unwrap_or_default().to_owned();
+        let dns = services
+            .dns_servers()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let theme_hex = services
+            .theme_color()
+            .and_then(parse_hex_color)
+            .map_or_else(|| DEFAULT_THEME_HEX.to_owned(), format_hex_color);
+        let mut theme_swatches = SwatchGroupState::new();
+        for (_, hex) in THEME_PRESETS {
+            let [r, g, b] = parse_hex_color(hex).unwrap_or([0, 0, 0]);
+            theme_swatches.items.push(SwatchGroupItem::new(
+                *hex,
+                [
+                    f32::from(r) / 255.0,
+                    f32::from(g) / 255.0,
+                    f32::from(b) / 255.0,
+                    1.0,
+                ],
+            ));
+        }
+        theme_swatches.selected = THEME_PRESETS
+            .iter()
+            .any(|(_, preset)| *preset == theme_hex)
+            .then(|| theme_hex.clone());
+        let locale = services.locale();
+        let locale_items: Vec<MenuItemData> = Locale::ALL
+            .iter()
+            .map(|locale| MenuItemData::new(locale.label()))
+            .collect();
+        let mut locale_picker = PickerState::new();
+        locale_picker.items.clone_from(&locale_items);
+        locale_picker.value = Some(locale.label().to_owned());
+        let mut locale_menu = MenuState::new();
+        locale_menu.items = locale_items;
         let mut state = Self {
-            token: TextFieldState::new(services.token().unwrap_or_default())
+            token: TextFieldState::new(token.clone())
                 .with_label(t!("github_token").into_owned())
                 .with_placeholder(t!("github_token_hint").into_owned()),
-            dns: TextFieldState::new(
-                services
-                    .dns_servers()
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            )
-            .with_label(t!("dns").into_owned())
-            .with_placeholder(t!("dns_hint").into_owned()),
-            theme_color: TextFieldState::new(services.theme_color().unwrap_or(DEFAULT_THEME_HEX))
+            dns: TextFieldState::new(dns.clone())
+                .with_label(t!("dns").into_owned())
+                .with_placeholder(t!("dns_hint").into_owned()),
+            theme_color: TextFieldState::new(theme_hex.clone())
                 .with_label(t!("theme_color_hex").into_owned())
                 .with_placeholder(DEFAULT_THEME_HEX),
             // ラベルは行側が表示する。Switch 内の表示は隠す (読み上げ用に保持)。
@@ -89,7 +130,13 @@ impl SettingsState {
             fonts: Vec::new(),
             font: services.font_name().map(str::to_owned),
             font_default_label: t!("font_default").into_owned(),
-            locale: services.locale(),
+            locale,
+            locale_picker,
+            locale_menu,
+            theme_swatches,
+            saved_token: token,
+            saved_dns: dns,
+            saved_theme_hex: theme_hex,
             update: UpdateState::Checking,
         };
         state.rebuild_font_picker();
@@ -149,18 +196,26 @@ impl ShellApp {
     pub(super) fn tasks_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let tasks = self.services.board.snapshot();
-        let title = format!("{} ({})", t!("tab_tasks"), tasks.len());
-        let mut page = View::column()
-            .width(width)
-            .with(self.header(title, Vec::new()));
+        let mut page = View::column().width(width).with(self.header_icon(
+            t!("tab_tasks").into_owned(),
+            IconName::ListBulleted,
+            Vec::new(),
+        ));
         page = self.with_notice(page);
         if tasks.is_empty() {
-            return page.with(View::column().pad(24.0, 16.0, 24.0, 0.0).with(View::text(
-                t!("no_tasks").into_owned(),
-                14.0,
-                400.0,
-                palette.sub,
-            )));
+            return page.with(
+                View::column()
+                    .pad(24.0, 48.0, 24.0, 0.0)
+                    .gap(12.0)
+                    .align_center()
+                    .with(View::icon(IconName::ListBulleted, 40.0, palette.sub))
+                    .with(View::text(
+                        t!("no_tasks").into_owned(),
+                        15.0,
+                        400.0,
+                        palette.sub,
+                    )),
+            );
         }
         // 新しいものを上に。
         for task in tasks.iter().rev() {
@@ -170,8 +225,9 @@ impl ShellApp {
                 .border_bottom(1.0, palette.card_border)
                 .with(
                     View::row()
-                        .gap(16.0)
+                        .gap(10.0)
                         .align_center()
+                        .with(View::icon(state_icon(&task.state), 18.0, palette.sub))
                         .with(View::text(task.title.clone(), 14.0, 600.0, palette.text).grow(1.0))
                         .with(View::text(
                             state_label(&task.state),
@@ -237,39 +293,46 @@ impl ShellApp {
 
     pub(super) fn settings_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
-        let mut page = View::column()
-            .width(width)
-            .with(self.header(t!("tab_settings").into_owned(), Vec::new()));
+        let mut page = View::column().width(width).with(self.header_icon(
+            t!("tab_settings").into_owned(),
+            IconName::Settings,
+            Vec::new(),
+        ));
         page = self.with_notice(page);
+        let mut body = View::column().width(width.min(CONTENT_W));
 
-        // 外観: ダークモード / テーマ色 / フォント
+        // 外観
+        body = body.with(section(
+            palette.sub,
+            IconName::Color,
+            t!("appearance").into_owned(),
+        ));
         let dark = self
             .target_widget(
                 Slot::DarkMode,
                 self.settings.dark.view(self.theme, self.scale),
             )
             .height(36.0);
-        page = page.with(setting_row(
-            palette.text,
+        body = body.with(setting_row(
+            palette,
+            IconName::BrightnessContrast,
             t!("dark_mode").into_owned(),
+            None,
             dark,
         ));
 
-        let current = parse_hex_color(&self.settings.theme_color.input.text);
-        let mut presets = View::row().gap(8.0).align_center();
-        for (index, (key, hex)) in THEME_PRESETS.iter().enumerate() {
-            let selected = current == parse_hex_color(hex);
-            let button = self.button(
-                t!(*key).into_owned(),
-                Command::ThemeColorPreset(index),
-                selected,
-            );
-            presets = presets.with(button);
-        }
-        page = page.with(setting_row(
-            palette.text,
+        let swatches = self
+            .target_widget(
+                Slot::ThemeSwatches,
+                self.settings.theme_swatches.view(self.theme, self.scale),
+            )
+            .height(36.0);
+        body = body.with(setting_row(
+            palette,
+            IconName::Color,
             t!("theme_color").into_owned(),
-            presets,
+            None,
+            swatches,
         ));
 
         let theme_color = self
@@ -277,22 +340,22 @@ impl ShellApp {
                 Slot::ThemeColor,
                 self.settings.theme_color.view(self.theme, self.scale),
             )
-            .width(180.0)
+            .width(160.0)
             .height(36.0);
-        let save_color = self.button(t!("save").into_owned(), Command::SaveThemeColor, false);
-        let reset_color = self.button(
+        let reset_color = self.icon_button(
             t!("theme_color_reset").into_owned(),
+            IconName::Refresh,
             Command::ResetThemeColor,
-            false,
         );
-        page = page.with(setting_row(
-            palette.text,
+        body = body.with(setting_row(
+            palette,
+            IconName::ColorFill,
             t!("theme_color_hex").into_owned(),
+            None,
             View::row()
                 .gap(8.0)
                 .align_center()
                 .with(theme_color)
-                .with(save_color)
                 .with(reset_color),
         ));
 
@@ -301,61 +364,70 @@ impl ShellApp {
                 Slot::FontPicker,
                 self.settings.font_picker.view(self.theme, self.scale),
             )
-            .width(320.0)
+            .width(280.0)
             .height(36.0);
-        page = page.with(setting_row(
-            palette.text,
+        body = body.with(setting_row(
+            palette,
+            IconName::FontPicker,
             t!("font").into_owned(),
+            None,
             font_picker,
         ));
 
-        // 言語
-        let mut locales = View::row().gap(8.0).align_center();
-        for (index, locale) in Locale::ALL.iter().enumerate() {
-            let button = self.button(
-                locale.label().to_owned(),
-                Command::Locale(index),
-                *locale == self.settings.locale,
-            );
-            locales = locales.with(button);
-        }
-        page = page.with(setting_row(
-            palette.text,
+        let locale_picker = self
+            .target_widget(
+                Slot::LocalePicker,
+                self.settings.locale_picker.view(self.theme, self.scale),
+            )
+            .width(200.0)
+            .height(36.0);
+        body = body.with(setting_row(
+            palette,
+            IconName::Translate,
             t!("language").into_owned(),
-            locales,
+            None,
+            locale_picker,
         ));
 
-        // ネットワーク: token / DNS
+        // 接続
+        body = body.with(section(
+            palette.sub,
+            IconName::GlobeGrid,
+            t!("connection").into_owned(),
+        ));
         let token = self
             .target_widget(
                 Slot::Token,
                 self.settings.token.view(self.theme, self.scale),
             )
-            .width(360.0)
+            .width(320.0)
             .height(36.0);
-        let save_token = self.button(t!("save").into_owned(), Command::SaveToken, false);
-        page = page.with(setting_row(
-            palette.text,
+        body = body.with(setting_row(
+            palette,
+            IconName::Key,
             t!("github_token").into_owned(),
-            View::row()
-                .gap(8.0)
-                .align_center()
-                .with(token)
-                .with(save_token),
+            Some(t!("github_token_hint").into_owned()),
+            token,
         ));
 
         let dns = self
             .target_widget(Slot::Dns, self.settings.dns.view(self.theme, self.scale))
-            .width(360.0)
+            .width(320.0)
             .height(36.0);
-        let save_dns = self.button(t!("save").into_owned(), Command::SaveDns, false);
-        page = page.with(setting_row(
-            palette.text,
+        body = body.with(setting_row(
+            palette,
+            IconName::GlobeGrid,
             t!("dns").into_owned(),
-            View::row().gap(8.0).align_center().with(dns).with(save_dns),
+            Some(t!("dns_hint").into_owned()),
+            dns,
         ));
 
-        // システム: ポータブル (対応環境のみ) / データDir / 更新
+        // データ
+        body = body.with(section(
+            palette.sub,
+            IconName::Data,
+            t!("data").into_owned(),
+        ));
         if launcher_core::portable_root().is_some() {
             let portable = self
                 .target_widget(
@@ -363,34 +435,37 @@ impl ShellApp {
                     self.settings.portable_switch.view(self.theme, self.scale),
                 )
                 .height(36.0);
-            page = page.with(setting_row(
-                palette.text,
+            body = body.with(setting_row(
+                palette,
+                IconName::Archive,
                 t!("portable_mode").into_owned(),
+                Some(t!("portable_mode_hint").into_owned()),
                 portable,
             ));
         }
 
-        let open = self.button(
-            t!("open_folder").into_owned(),
+        let open = self.button_with_icon(
+            t!("open").into_owned(),
+            IconName::FolderOpen,
             Command::OpenDataDirectory,
             false,
         );
-        page = page.with(setting_row(
-            palette.text,
+        body = body.with(setting_row(
+            palette,
+            IconName::Folder,
             t!("data_directory").into_owned(),
-            View::row()
-                .gap(12.0)
-                .align_center()
-                .with(View::text(
-                    self.services.root().display().to_string(),
-                    13.0,
-                    400.0,
-                    palette.sub,
-                ))
-                .with(open),
+            Some(self.services.root().display().to_string()),
+            open,
         ));
 
-        page.with(self.update_row())
+        // 情報
+        body = body.with(section(
+            palette.sub,
+            IconName::InfoCircle,
+            t!("info").into_owned(),
+        ));
+        body = body.with(self.update_row());
+        page.with(body)
     }
 
     fn update_row(&mut self) -> View {
@@ -406,38 +481,77 @@ impl ShellApp {
             UpdateState::Applied => Some(t!("launcher_updated").into_owned()),
         };
         let action = match &self.settings.update {
-            UpdateState::Idle | UpdateState::UpToDate => {
-                Some(self.button(t!("check_update").into_owned(), Command::CheckUpdate, false))
-            }
-            UpdateState::Available(_) => {
-                Some(self.button(t!("update").into_owned(), Command::ApplyUpdate, true))
-            }
+            UpdateState::Idle | UpdateState::UpToDate => Some(self.button_with_icon(
+                t!("check_update").into_owned(),
+                IconName::Refresh,
+                Command::CheckUpdate,
+                false,
+            )),
+            UpdateState::Available(_) => Some(self.button_with_icon(
+                t!("update").into_owned(),
+                IconName::Download,
+                Command::ApplyUpdate,
+                true,
+            )),
             UpdateState::Checking | UpdateState::Installing(_) | UpdateState::Applied => None,
         };
-        let mut control = View::row().gap(12.0).align_center().with(View::text(
-            format!("v{}", strings::APP_VERSION),
-            13.0,
-            400.0,
-            palette.sub,
-        ));
-        if let Some(status) = status {
-            control = control.with(View::text(status, 13.0, 400.0, palette.sub));
-        }
-        if let Some(action) = action {
-            control = control.with(action);
-        }
-        setting_row(palette.text, t!("launcher_version").into_owned(), control)
+        let sub = match status {
+            Some(status) => format!("v{} · {status}", strings::APP_VERSION),
+            None => format!("v{}", strings::APP_VERSION),
+        };
+        setting_row(
+            palette,
+            IconName::InfoCircle,
+            t!("launcher_version").into_owned(),
+            Some(sub),
+            action.unwrap_or_else(View::empty),
+        )
     }
 }
 
-/// ラベル列 + 操作列の1行。
-fn setting_row(label_color: [f32; 4], label: String, control: View) -> View {
+/// 節の見出し。
+fn section(color: [f32; 4], icon: IconName, label: String) -> View {
+    View::row()
+        .pad(24.0, 22.0, 24.0, 4.0)
+        .gap(8.0)
+        .align_center()
+        .with(View::icon(icon, 16.0, color))
+        .with(View::text(label, 12.0, 600.0, color))
+}
+
+/// アイコン + ラベル (と補助文) + 右端の操作、の1行。
+fn setting_row(
+    palette: contixion::widgets::Palette,
+    icon: IconName,
+    label: String,
+    sub: Option<String>,
+    control: View,
+) -> View {
+    let mut text =
+        View::column()
+            .grow(1.0)
+            .gap(2.0)
+            .with(View::text(label, 14.0, 600.0, palette.text));
+    if let Some(sub) = sub {
+        text = text.with(View::text(sub, 13.0, 400.0, palette.sub));
+    }
     View::row()
         .pad(24.0, 10.0, 24.0, 10.0)
-        .gap(16.0)
+        .gap(12.0)
         .align_center()
-        .with(View::text(label, 14.0, 600.0, label_color).width(LABEL_W))
+        .border_bottom(1.0, palette.card_border)
+        .with(View::icon(icon, 18.0, palette.sub))
+        .with(text)
         .with(control)
+}
+
+fn state_icon(state: &TaskState) -> IconName {
+    match state {
+        TaskState::Queued => IconName::Clock,
+        TaskState::Running { .. } => IconName::ClockPending,
+        TaskState::Succeeded => IconName::CheckmarkCircle,
+        TaskState::Failed { .. } => IconName::AlertTriangle,
+    }
 }
 
 fn progress_row(app: &ShellApp, label: String, ratio: f64) -> View {
