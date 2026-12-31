@@ -32,7 +32,6 @@ pub(super) const THEME_PRESETS: &[(&str, &str)] = &[
 ];
 
 const BYTES_PER_MIB: u128 = 1_048_576;
-const CONTENT_W: f32 = 820.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum UpdateState {
@@ -196,7 +195,7 @@ impl ShellApp {
     pub(super) fn tasks_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let tasks = self.services.board.snapshot();
-        let mut page = View::column().width(width).with(self.header_icon(
+        let mut page = View::column().width(width).stretch().with(self.header_icon(
             t!("tab_tasks").into_owned(),
             IconName::ListBulleted,
             Vec::new(),
@@ -265,7 +264,9 @@ impl ShellApp {
                                 .gap(16.0)
                                 .align_center()
                                 .with(
-                                    ProgressBarState::indeterminate().view(self.theme, self.scale),
+                                    ProgressBarState::indeterminate()
+                                        .view(self.theme, self.scale)
+                                        .grow(1.0),
                                 )
                                 .with(View::text(
                                     transfer_label(*progress),
@@ -293,13 +294,13 @@ impl ShellApp {
 
     pub(super) fn settings_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
-        let mut page = View::column().width(width).with(self.header_icon(
+        let mut page = View::column().width(width).stretch().with(self.header_icon(
             t!("tab_settings").into_owned(),
             IconName::Settings,
             Vec::new(),
         ));
         page = self.with_notice(page);
-        let mut body = View::column().width(width.min(CONTENT_W));
+        let mut body = View::column().width(width).stretch();
 
         // 外観
         body = body.with(section(
@@ -340,7 +341,7 @@ impl ShellApp {
                 Slot::ThemeColor,
                 self.settings.theme_color.view(self.theme, self.scale),
             )
-            .width(160.0)
+            .width(276.0)
             .height(36.0);
         let reset_color = self.icon_button(
             t!("theme_color_reset").into_owned(),
@@ -364,7 +365,7 @@ impl ShellApp {
                 Slot::FontPicker,
                 self.settings.font_picker.view(self.theme, self.scale),
             )
-            .width(280.0)
+            .width(320.0)
             .height(36.0);
         body = body.with(setting_row(
             palette,
@@ -379,7 +380,7 @@ impl ShellApp {
                 Slot::LocalePicker,
                 self.settings.locale_picker.view(self.theme, self.scale),
             )
-            .width(200.0)
+            .width(320.0)
             .height(36.0);
         body = body.with(setting_row(
             palette,
@@ -562,7 +563,8 @@ fn progress_row(app: &ShellApp, label: String, ratio: f64) -> View {
         .with(
             ProgressBarState::new()
                 .with_value(ratio.clamp(0.0, 1.0))
-                .view(app.theme, app.scale),
+                .view(app.theme, app.scale)
+                .grow(1.0),
         )
         .with(View::text(label, 13.0, 400.0, palette.sub))
 }
