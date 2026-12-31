@@ -150,6 +150,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -272,7 +273,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1080,7 +1081,7 @@ dependencies = [
 [[package]]
 name = "contixion"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "contixion-core",
  "contixion-design-data",
@@ -1102,7 +1103,7 @@ dependencies = [
 [[package]]
 name = "contixion-core"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "futures",
 ]
@@ -1110,7 +1111,7 @@ dependencies = [
 [[package]]
 name = "contixion-design-data"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "contixion-icons",
  "serde",
@@ -1121,7 +1122,7 @@ dependencies = [
 [[package]]
 name = "contixion-gpu"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "bytemuck",
  "contixion-layout",
@@ -1133,7 +1134,7 @@ dependencies = [
 [[package]]
 name = "contixion-icons"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "roxmltree 0.21.3",
  "serde_json",
@@ -1142,7 +1143,7 @@ dependencies = [
 [[package]]
 name = "contixion-input"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "contixion-core",
  "unicode-segmentation",
@@ -1151,7 +1152,7 @@ dependencies = [
 [[package]]
 name = "contixion-layout"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "bytemuck",
  "thiserror 2.0.24",
@@ -1160,7 +1161,7 @@ dependencies = [
 [[package]]
 name = "contixion-macros"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1170,7 +1171,7 @@ dependencies = [
 [[package]]
 name = "contixion-platform"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -1187,7 +1188,7 @@ dependencies = [
 [[package]]
 name = "contixion-runtime"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "contixion-core",
  "futures",
@@ -1196,7 +1197,7 @@ dependencies = [
 [[package]]
 name = "contixion-text"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "contixion-icons",
  "fontique",
@@ -1211,7 +1212,7 @@ dependencies = [
 [[package]]
 name = "contixion-widgets"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "accesskit",
  "contixion-core",
@@ -1225,7 +1226,7 @@ dependencies = [
 [[package]]
 name = "contixion-widgets-core"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "accesskit",
  "contixion-core",
@@ -1238,7 +1239,7 @@ dependencies = [
 [[package]]
 name = "contixion-widgets-extras"
 version = "0.1.0"
-source = "git+https://github.com/zexium-org/contixion#3a28f7681f9609a5f9b8fbb80abffb2956693baa"
+source = "git+https://github.com/zexium-org/contixion#d97b22f0ec62a50dd9e10a26f4a71a9bf4b8b8c9"
 dependencies = [
  "accesskit",
  "contixion-core",
@@ -1381,7 +1382,7 @@ dependencies = [
  "rangemap",
  "rustc-hash 1.1.0",
  "self_cell",
- "skrifa 0.37.0",
+ "skrifa",
  "smol_str",
  "swash",
  "sys-locale",
@@ -5005,7 +5006,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.45.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -6603,19 +6604,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "skrifa"
-version = "0.50.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
-dependencies = [
- "bytemuck",
- "once_cell",
- "read-fonts 0.47.0",
- "smallvec",
- "yoke",
-]
-
-[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6867,7 +6855,7 @@ version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6f621388fa1ef631c2d6e6349da3c850ef3a06df6b8c883b4ae7073046cde8e"
 dependencies = [
- "skrifa 0.50.0",
+ "skrifa",
  "yazi",
  "zeno",
 ]
@@ -7052,7 +7040,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.7",
  "windows-sys 0.61.2",
