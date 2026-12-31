@@ -5,13 +5,14 @@
 //! - 目的地は SideNav の4件のみ (インスタンス / 新規作成 / タスク / 設定)。
 //!   編集は目的地ではなく、選択したインスタンスの子画面。入口は一覧行の
 //!   「編集」だけに一本化し、戻る操作も1つだけ置く。
-//! - インスタンス操作は一覧行に集約する (起動 / 編集 / フォルダ / 複製 / 削除)。
-//!   選択状態・サイドバー・右クリックメニューという並行経路は持たない。
-//!   行のボタンが直接対象を指す。削除確認も同じ行の中で完結する。
+//! - 一覧行の主操作は起動だけ。編集 / フォルダ / 複製 / 削除は行の
+//!   「…」で開くメニューへ集約する。選択状態・サイドバー・右クリック
+//!   メニューという並行経路は持たない。削除確認も同じ行の中で完結する。
+//!   更新ボタンは置かず、一覧へ戻るたびに読み直す。
 //! - 各画面の主操作は1つだけ (Main: 新規作成、行: 起動)。同じ操作のボタンを
-//!   複数置かない。設定の保存は項目ごとに1つ。
+//!   複数置かない。設定は保存ボタンを持たず、変更を即時に反映する。
 //! - 情報は「名前 / 種別・版 / グループ / プラグイン数」の1行に整理し、
-//!   詳細は編集画面へ寄せる。
+//!   詳細は編集画面へ寄せる。操作と項目には contixion-icons を添える。
 //! - SideNav は固定表示 (header オーバーレイ)、本文だけが縦スクロールする。
 
 use std::collections::{HashMap, VecDeque};
@@ -21,6 +22,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use contixion::editing::Editing;
 use contixion::host::{MenuLayers, Ui};
+use contixion::icons::IconName;
 use contixion::platform::{Waker, Window, WindowConfig};
 use contixion::shell::{Chrome, Parts, Shell, run};
 use contixion::text::FontSystem;
@@ -31,7 +33,7 @@ use contixion::widgets::{
     ButtonSize, ButtonState, ButtonTreatment, ButtonVariant, DropzoneState, ScrollAxes,
     ScrollViewState, SidenavItem, SidenavState,
 };
-use launcher_core::{Host, Instance, InstanceId, Package, SortOrder};
+use launcher_core::{Host, Instance, InstanceId, Kind, Package, SortOrder};
 use rust_i18n::t;
 
 use crate::deeplink;
@@ -50,7 +52,20 @@ use screens::{SettingsState, UpdateState};
 
 const NAV_W: f32 = 208.0;
 const HEADER_H: f32 = 56.0;
-const ROW_H: f32 = 56.0;
+const ROW_H: f32 = 64.0;
+
+/// 種別ごとのアイコン。一覧のアバターと新規作成のカードで共用する。
+pub(super) const fn kind_icon(kind: Kind) -> IconName {
+    match kind {
+        Kind::Ymm4 => IconName::Filmstrip,
+        Kind::Aviutl | Kind::Aviutl2 => IconName::Video,
+        Kind::Neoutl => IconName::RocketQuickActions,
+        Kind::Freya => IconName::MovieCamera,
+        Kind::Macutl => IconName::App,
+        Kind::Zerium => IconName::Layers,
+        Kind::Svvm => IconName::Plugin,
+    }
+}
 
 /// 画面。`Edit` はインスタンス一覧の子画面で、SideNav には出さない。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,8 +103,8 @@ impl Screen {
 #[derive(Debug, Clone)]
 pub(super) enum Command {
     NewInstance,
-    Refresh,
     Launch(InstanceId),
+    ToggleRowMenu(InstanceId),
     Edit(InstanceId),
     OpenFolder(InstanceId),
     Duplicate(InstanceId),
@@ -97,12 +112,7 @@ pub(super) enum Command {
     ConfirmDelete(InstanceId),
     CancelDelete,
     Back,
-    SaveToken,
-    SaveDns,
-    ThemeColorPreset(usize),
-    SaveThemeColor,
     ResetThemeColor,
-    Locale(usize),
     OpenDataDirectory,
     CheckUpdate,
     ApplyUpdate,
@@ -238,6 +248,8 @@ pub struct ShellApp {
     edit: EditState,
     /// 離れた編集画面の状態。開き直すとタブ・検索・詳細を復元する。
     saved_edits: HashMap<InstanceId, EditState>,
+    /// 「…」メニューを開いている行。
+    row_menu: Option<InstanceId>,
     pending_delete: Option<InstanceId>,
     hide_deprecated_notice: bool,
     browse_queue: VecDeque<(InstanceId, Package, url::Url)>,
@@ -268,6 +280,8 @@ contixion::widget_slots!(ShellApp, ui, pub enum Slot {
     DarkMode => settings.dark,
     Portable => settings.portable_switch,
     FontPicker => settings.font_picker,
+    LocalePicker => settings.locale_picker,
+    ThemeSwatches => settings.theme_swatches,
     NewName => new_instance.name [Text, Ime],
     NewGroup => new_instance.group [Text, Ime],
     NewAppImage => new_instance.app_image,
@@ -284,6 +298,7 @@ contixion::widget_slots!(ShellApp, ui, pub enum Slot {
 }
 menus {
     FontPicker => settings.font_menu,
+    LocalePicker => settings.locale_menu,
 }
 scrolls [
     ScrollHost::page(Slot::Scroll),
@@ -336,6 +351,7 @@ impl ShellApp {
             notice: None,
             edit: EditState::default(),
             saved_edits: HashMap::new(),
+            row_menu: None,
             pending_delete: None,
             hide_deprecated_notice,
             browse_queue: VecDeque::new(),
@@ -443,6 +459,7 @@ impl ShellApp {
 
     fn goto(&mut self, screen: Screen) {
         self.pending_delete = None;
+        self.row_menu = None;
         if screen != Screen::Edit {
             self.stash_edit();
         }
@@ -507,10 +524,24 @@ impl ShellApp {
     }
 
     fn apply_theme_color(&mut self, stored: Option<String>) {
-        self.settings.theme_color.input.text = stored
+        self.apply_theme_color_inner(stored, true);
+    }
+
+    /// テーマ色を即時反映して保存する。`rewrite` が偽のときは入力欄の
+    /// 文字列を書き換えない (入力中の即時反映でカーソルを乱さないため)。
+    fn apply_theme_color_inner(&mut self, stored: Option<String>, rewrite: bool) {
+        let hex = stored
             .as_deref()
             .unwrap_or(screens::DEFAULT_THEME_HEX)
             .to_owned();
+        if rewrite {
+            self.settings.theme_color.input.text.clone_from(&hex);
+        }
+        self.settings.saved_theme_hex.clone_from(&hex);
+        self.settings.theme_swatches.selected = screens::THEME_PRESETS
+            .iter()
+            .any(|(_, preset)| *preset == hex)
+            .then_some(hex);
         contixion::tokens::set_accent_seed(screens::accent_seed(stored.as_deref()));
         self.save(move |services| services.save_theme_color(stored));
     }
@@ -518,76 +549,32 @@ impl ShellApp {
     fn command(&mut self, command: Command) {
         match command {
             Command::NewInstance => self.goto(Screen::NewInstance),
-            Command::Refresh => {
-                self.notice = None;
-                self.reload();
-            }
             Command::Launch(id) => self.launch(id),
+            Command::ToggleRowMenu(id) => {
+                self.pending_delete = None;
+                self.row_menu = (self.row_menu != Some(id)).then_some(id);
+            }
             Command::Edit(id) => {
                 self.notice = None;
+                self.row_menu = None;
                 self.open_edit(id, |_| {});
             }
             Command::OpenFolder(id) => {
+                self.row_menu = None;
                 if let Some(instance) = self.instance(id) {
                     let dir = instance.dir.clone();
                     self.save(move |services| services.open_folder(dir));
                 }
             }
-            Command::Duplicate(id) => self.duplicate(id),
+            Command::Duplicate(id) => {
+                self.row_menu = None;
+                self.duplicate(id);
+            }
             Command::Delete(id) => self.pending_delete = Some(id),
             Command::ConfirmDelete(id) => self.confirm_delete(id),
             Command::CancelDelete => self.pending_delete = None,
             Command::Back => self.goto(Screen::Main),
-            Command::SaveToken => {
-                let token = self.settings.token.input.text.clone();
-                self.save(move |services| services.save_token(token));
-            }
-            Command::SaveDns => {
-                let parsed: Result<Vec<IpAddr>, _> = self
-                    .settings
-                    .dns
-                    .input
-                    .text
-                    .split([',', ' ', '\t'])
-                    .filter(|entry| !entry.is_empty())
-                    .map(str::parse)
-                    .collect();
-                match parsed {
-                    Ok(servers) => {
-                        self.notice = Some(t!("dns_restart").into_owned());
-                        self.save(move |services| services.save_dns(servers));
-                    }
-                    Err(_) => self.notice = Some(t!("dns_invalid").into_owned()),
-                }
-            }
-            Command::ThemeColorPreset(index) => {
-                if let Some((_, hex)) = screens::THEME_PRESETS.get(index) {
-                    let stored = (*hex != screens::DEFAULT_THEME_HEX).then(|| (*hex).to_owned());
-                    self.apply_theme_color(stored);
-                }
-            }
-            Command::SaveThemeColor => {
-                match screens::parse_hex_color(&self.settings.theme_color.input.text) {
-                    Some(rgb) => {
-                        let hex = screens::format_hex_color(rgb);
-                        let stored =
-                            (!hex.eq_ignore_ascii_case(screens::DEFAULT_THEME_HEX)).then_some(hex);
-                        self.apply_theme_color(stored);
-                    }
-                    None => self.notice = Some(t!("theme_color_invalid").into_owned()),
-                }
-            }
             Command::ResetThemeColor => self.apply_theme_color(None),
-            Command::Locale(index) => {
-                if let Some(&locale) = Locale::ALL.get(index) {
-                    self.settings.locale = locale;
-                    strings::set_locale(locale);
-                    self.notice = Some(t!("locale_saved").into_owned());
-                    self.rebuild_nav();
-                    self.settings.rebuild_font_picker();
-                    self.save(move |services| services.save_locale(locale));
-                }
-            }
             Command::OpenDataDirectory => {
                 let dir = self.services.root().to_path_buf();
                 self.save(move |services| services.open_folder(dir));
@@ -701,18 +688,61 @@ impl ShellApp {
         }
     }
 
-    /// フォント Picker の選択はホストが値へ確定するだけなので、変化を拾って保存する。
-    fn poll_font_picker(&mut self) {
-        let Some(value) = self.settings.font_picker.value.clone() else {
-            return;
-        };
-        let selected = (value != self.settings.font_default_label).then_some(value);
-        if selected == self.settings.font {
-            return;
+    /// 設定の即時反映。Picker の選択と入力欄の確定を拾って保存する。
+    /// 保存ボタンは置かない。トークンと DNS はフォーカスが外れた時点で、
+    /// テーマ色は有効な `#RRGGBB` になった時点で反映する。
+    fn poll_settings(&mut self) {
+        if let Some(value) = self.settings.font_picker.value.clone() {
+            let selected = (value != self.settings.font_default_label).then_some(value);
+            if selected != self.settings.font {
+                self.settings.font.clone_from(&selected);
+                self.notice = Some(t!("font_restart").into_owned());
+                self.save(move |services| services.save_font(selected));
+            }
         }
-        self.settings.font.clone_from(&selected);
-        self.notice = Some(t!("font_restart").into_owned());
-        self.save(move |services| services.save_font(selected));
+        if let Some(value) = self.settings.locale_picker.value.clone()
+            && let Some(locale) = Locale::ALL
+                .into_iter()
+                .find(|locale| locale.label() == value)
+            && locale != self.settings.locale
+        {
+            self.settings.locale = locale;
+            strings::set_locale(locale);
+            self.notice = Some(t!("locale_saved").into_owned());
+            self.rebuild_nav();
+            self.settings.rebuild_font_picker();
+            self.save(move |services| services.save_locale(locale));
+        }
+        if !self.settings.token.focused
+            && self.settings.token.input.text != self.settings.saved_token
+        {
+            let token = self.settings.token.input.text.clone();
+            self.settings.saved_token.clone_from(&token);
+            self.save(move |services| services.save_token(token));
+        }
+        if !self.settings.dns.focused && self.settings.dns.input.text != self.settings.saved_dns {
+            let text = self.settings.dns.input.text.clone();
+            self.settings.saved_dns.clone_from(&text);
+            let parsed: Result<Vec<IpAddr>, _> = text
+                .split([',', ' ', '\t'])
+                .filter(|entry| !entry.is_empty())
+                .map(str::parse)
+                .collect();
+            match parsed {
+                Ok(servers) => {
+                    self.notice = Some(t!("dns_restart").into_owned());
+                    self.save(move |services| services.save_dns(servers));
+                }
+                Err(_) => self.notice = Some(t!("dns_invalid").into_owned()),
+            }
+        }
+        if let Some(rgb) = screens::parse_hex_color(&self.settings.theme_color.input.text) {
+            let hex = screens::format_hex_color(rgb);
+            if hex != self.settings.saved_theme_hex {
+                let stored = (!hex.eq_ignore_ascii_case(screens::DEFAULT_THEME_HEX)).then_some(hex);
+                self.apply_theme_color_inner(stored, false);
+            }
+        }
     }
 
     fn event(&mut self, event: Event) {
@@ -797,7 +827,7 @@ impl ShellApp {
     }
 
     pub(super) fn button(&mut self, label: String, command: Command, primary: bool) -> View {
-        self.button_disabled(label, command, primary, false)
+        self.button_styled(label, None, command, primary, false, false)
     }
 
     pub(super) fn button_disabled(
@@ -807,18 +837,59 @@ impl ShellApp {
         primary: bool,
         disabled: bool,
     ) -> View {
+        self.button_styled(label, None, command, primary, disabled, false)
+    }
+
+    /// アイコン付きボタン。主操作とメニュー項目に使う。
+    pub(super) fn button_with_icon(
+        &mut self,
+        label: String,
+        icon: IconName,
+        command: Command,
+        primary: bool,
+    ) -> View {
+        self.button_styled(label, Some(icon), command, primary, false, false)
+    }
+
+    /// 無効化できるアイコン付き主操作ボタン。
+    pub(super) fn button_disabled_icon(
+        &mut self,
+        label: String,
+        icon: IconName,
+        command: Command,
+        disabled: bool,
+    ) -> View {
+        self.button_styled(label, Some(icon), command, true, disabled, false)
+    }
+
+    /// アイコンだけのボタン。ラベルは読み上げ用に保持する。
+    pub(super) fn icon_button(&mut self, label: String, icon: IconName, command: Command) -> View {
+        self.button_styled(label, Some(icon), command, false, false, true)
+    }
+
+    fn button_styled(
+        &mut self,
+        label: String,
+        icon: Option<IconName>,
+        command: Command,
+        primary: bool,
+        disabled: bool,
+        label_hidden: bool,
+    ) -> View {
         let (theme, scale) = (self.theme, self.scale);
         let (index, button) = self
             .buttons
             .next_with(|| ButtonState::new("").with_size(ButtonSize::M));
         button.label = label;
         button.options.is_disabled = disabled;
+        button.options.icon = icon;
+        button.options.is_label_hidden = label_hidden;
         button.options.variant = if primary {
             ButtonVariant::Accent
         } else {
             ButtonVariant::Secondary
         };
-        button.options.style = if primary {
+        button.options.style = if primary || label_hidden {
             ButtonTreatment::Fill
         } else {
             ButtonTreatment::Outline
@@ -830,18 +901,73 @@ impl ShellApp {
             .target(WidgetId::new(Slot::Buttons, Some(index)).tag())
     }
 
+    /// 次のボタン枠を確保し、ホバー状態と対象タグを返す。
+    /// カードのように自前の見た目で描く操作に使う。
+    pub(super) fn next_button_target(&mut self, label: String, command: Command) -> (bool, u32) {
+        let (index, button) = self
+            .buttons
+            .next_with(|| ButtonState::new("").with_size(ButtonSize::M));
+        button.label = label;
+        button.options.is_disabled = false;
+        button.options.icon = None;
+        button.options.is_label_hidden = false;
+        let hovered = button.hovered;
+        self.commands.push(command);
+        (hovered, WidgetId::new(Slot::Buttons, Some(index)).tag())
+    }
+
+    /// accent 色。テーマ色の即時反映に追随する。
+    pub(super) fn accent(&self) -> [f32; 4] {
+        use contixion::tokens::{TokenName, TokenValue, resolve};
+        match resolve(
+            TokenName::AccentBackgroundColorDefault,
+            self.theme,
+            self.scale,
+        ) {
+            Some(TokenValue::Color(r, g, b, a)) => [
+                f32::from(r) / 255.0,
+                f32::from(g) / 255.0,
+                f32::from(b) / 255.0,
+                f32::from(a) / 255.0,
+            ],
+            _ => [0.18, 0.42, 1.0, 1.0],
+        }
+    }
+
+    /// accent 色の薄い面。選択中カードとアバターの背景に使う。
+    pub(super) fn accent_tint(&self) -> [f32; 4] {
+        let [r, g, b, _] = self.accent();
+        [r, g, b, 0.16]
+    }
+
     pub(super) fn header(&mut self, title: String, actions: Vec<View>) -> View {
+        self.header_inner(title, None, actions)
+    }
+
+    pub(super) fn header_icon(
+        &mut self,
+        title: String,
+        icon: IconName,
+        actions: Vec<View>,
+    ) -> View {
+        self.header_inner(title, Some(icon), actions)
+    }
+
+    fn header_inner(&mut self, title: String, icon: Option<IconName>, actions: Vec<View>) -> View {
         let palette = self.theme.palette(self.scale);
         let mut row = View::row()
             .height(HEADER_H)
             .pad(24.0, 0.0, 24.0, 0.0)
-            .gap(12.0)
-            .align_center()
-            .with(
-                View::text(title, 20.0, 700.0, palette.text)
-                    .height(28.0)
-                    .grow(1.0),
-            );
+            .gap(10.0)
+            .align_center();
+        if let Some(icon) = icon {
+            row = row.with(View::icon(icon, 22.0, palette.sub));
+        }
+        row = row.with(
+            View::text(title, 20.0, 700.0, palette.text)
+                .height(28.0)
+                .grow(1.0),
+        );
         for action in actions {
             row = row.with(action);
         }
@@ -851,39 +977,65 @@ impl ShellApp {
     pub(super) fn with_notice(&self, mut page: View) -> View {
         let palette = self.theme.palette(self.scale);
         if let Some(notice) = &self.notice {
-            page = page.with(View::row().pad(24.0, 8.0, 24.0, 8.0).with(View::text(
-                notice.clone(),
-                13.0,
-                400.0,
-                palette.sub,
-            )));
+            page = page.with(
+                View::row()
+                    .pad(24.0, 8.0, 24.0, 8.0)
+                    .gap(8.0)
+                    .align_center()
+                    .with(View::icon(IconName::InfoCircle, 16.0, palette.sub))
+                    .with(View::text(notice.clone(), 13.0, 400.0, palette.sub)),
+            );
         }
         page
     }
 
     fn main_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
-        let refresh = self.button(t!("refresh").into_owned(), Command::Refresh, false);
-        let add = self.button(t!("add_instance").into_owned(), Command::NewInstance, true);
-        let title = format!("{} ({})", t!("tab_instances"), self.instances.len());
-        let mut page = View::column()
-            .width(width)
-            .with(self.header(title, vec![refresh, add]));
+        let add = self.button_with_icon(
+            t!("add_instance").into_owned(),
+            IconName::Add,
+            Command::NewInstance,
+            true,
+        );
+        let mut page = View::column().width(width).with(self.header_icon(
+            t!("tab_instances").into_owned(),
+            IconName::Apps,
+            vec![add],
+        ));
         page = self.with_notice(page);
         for failure in &self.failures {
-            page = page.with(View::row().pad(24.0, 4.0, 24.0, 4.0).with(View::text(
-                failure.clone(),
-                13.0,
-                400.0,
-                palette.sub,
-            )));
+            page = page.with(
+                View::row()
+                    .pad(24.0, 4.0, 24.0, 4.0)
+                    .gap(8.0)
+                    .align_center()
+                    .with(View::icon(IconName::AlertTriangle, 16.0, palette.sub))
+                    .with(View::text(failure.clone(), 13.0, 400.0, palette.sub)),
+            );
         }
         if self.instances.is_empty() {
-            return page.with(View::column().pad(24.0, 32.0, 24.0, 0.0).gap(12.0).with(
-                View::text(t!("no_instances").into_owned(), 15.0, 400.0, palette.sub),
-            ));
+            let add = self.button_with_icon(
+                t!("add_instance").into_owned(),
+                IconName::Add,
+                Command::NewInstance,
+                true,
+            );
+            return page.with(
+                View::column()
+                    .pad(24.0, 48.0, 24.0, 0.0)
+                    .gap(12.0)
+                    .align_center()
+                    .with(View::icon(IconName::Apps, 40.0, palette.sub))
+                    .with(View::text(
+                        t!("no_instances").into_owned(),
+                        15.0,
+                        400.0,
+                        palette.sub,
+                    ))
+                    .with(add),
+            );
         }
-        let rows: Vec<(InstanceId, String, String)> = self
+        let rows: Vec<(InstanceId, Kind, String, String)> = self
             .instances
             .iter()
             .map(|instance| {
@@ -893,57 +1045,125 @@ impl ShellApp {
                     strings::kind_label(config.kind),
                     config.version_label()
                 );
-                if let Some(group) = &config.group {
-                    meta.push_str(" / ");
-                    meta.push_str(group);
-                }
                 if !config.plugins.is_empty() {
-                    meta.push_str(&format!(" / {} {}", t!("plugins"), config.plugins.len()));
+                    meta.push_str(&format!(
+                        " · {} {}",
+                        t!("plugins"),
+                        t!("items_count", count = config.plugins.len())
+                    ));
                 }
-                (config.id, config.name.clone(), meta)
+                if let Some(group) = &config.group {
+                    meta = format!("{group} · {meta}");
+                }
+                (config.id, config.kind, config.name.clone(), meta)
             })
             .collect();
-        for (id, name, meta) in rows {
-            let mut row = View::row()
+        let accent = self.accent();
+        let tint = self.accent_tint();
+        for (id, kind, name, meta) in rows {
+            let launch = self.button_with_icon(
+                t!("launch").into_owned(),
+                IconName::Play,
+                Command::Launch(id),
+                true,
+            );
+            let menu = self.icon_button(
+                t!("more_actions").into_owned(),
+                IconName::More,
+                Command::ToggleRowMenu(id),
+            );
+            let row = View::row()
                 .height(ROW_H)
                 .pad(24.0, 0.0, 24.0, 0.0)
-                .gap(8.0)
+                .gap(14.0)
                 .align_center()
-                .border_bottom(1.0, palette.card_border)
+                .with(
+                    View::row()
+                        .size(40.0, 40.0)
+                        .radius(10.0)
+                        .fill(tint)
+                        .align_center()
+                        .justify_center()
+                        .with(View::icon(kind_icon(kind), 20.0, accent)),
+                )
                 .with(
                     View::column()
                         .grow(1.0)
                         .gap(2.0)
                         .with(View::text(name, 15.0, 600.0, palette.text))
                         .with(View::text(meta, 13.0, 400.0, palette.sub)),
-                );
+                )
+                .with(launch)
+                .with(menu);
+            page = page.with(row);
             if self.pending_delete == Some(id) {
-                let cancel = self.button(t!("cancel").into_owned(), Command::CancelDelete, false);
-                let confirm = self.button(
+                let cancel = self.button_with_icon(
+                    t!("cancel").into_owned(),
+                    IconName::Close,
+                    Command::CancelDelete,
+                    false,
+                );
+                let confirm = self.button_with_icon(
                     t!("delete_confirm").into_owned(),
+                    IconName::Delete,
                     Command::ConfirmDelete(id),
                     true,
                 );
-                row = row.with(cancel).with(confirm);
-            } else {
-                let edit = self.button(t!("edit").into_owned(), Command::Edit(id), false);
-                let folder = self.button(
+                page = page.with(
+                    View::row()
+                        .pad(78.0, 0.0, 24.0, 12.0)
+                        .gap(8.0)
+                        .align_center()
+                        .with(View::icon(IconName::AlertTriangle, 16.0, palette.sub))
+                        .with(
+                            View::text(t!("delete").into_owned(), 13.0, 400.0, palette.sub)
+                                .grow(1.0),
+                        )
+                        .with(cancel)
+                        .with(confirm),
+                );
+            } else if self.row_menu == Some(id) {
+                let edit = self.button_with_icon(
+                    t!("edit").into_owned(),
+                    IconName::Edit,
+                    Command::Edit(id),
+                    false,
+                );
+                let folder = self.button_with_icon(
                     t!("open_folder").into_owned(),
+                    IconName::FolderOpen,
                     Command::OpenFolder(id),
                     false,
                 );
-                let duplicate =
-                    self.button(t!("duplicate").into_owned(), Command::Duplicate(id), false);
-                let delete = self.button(t!("delete").into_owned(), Command::Delete(id), false);
-                let launch = self.button(t!("launch").into_owned(), Command::Launch(id), true);
-                row = row
-                    .with(edit)
-                    .with(folder)
-                    .with(duplicate)
-                    .with(delete)
-                    .with(launch);
+                let duplicate = self.button_with_icon(
+                    t!("duplicate").into_owned(),
+                    IconName::Copy,
+                    Command::Duplicate(id),
+                    false,
+                );
+                let delete = self.button_with_icon(
+                    t!("delete").into_owned(),
+                    IconName::Delete,
+                    Command::Delete(id),
+                    false,
+                );
+                page = page.with(
+                    View::row()
+                        .pad(78.0, 0.0, 24.0, 12.0)
+                        .gap(8.0)
+                        .align_center()
+                        .with(edit)
+                        .with(folder)
+                        .with(duplicate)
+                        .with(delete),
+                );
             }
-            page = page.with(row);
+            page = page.with(
+                View::row()
+                    .pad(24.0, 0.0, 24.0, 0.0)
+                    .height(1.0)
+                    .fill(palette.card_border),
+            );
         }
         page
     }
@@ -957,7 +1177,7 @@ impl Shell for ShellApp {
         self.edit.commons_checks.begin();
         self.commands.clear();
         self.sync_screenshot();
-        self.poll_font_picker();
+        self.poll_settings();
         self.rebuild_nav();
         let palette = self.theme.palette(self.scale);
         let content_w = (lw - NAV_W).max(0.0);
@@ -1017,6 +1237,15 @@ impl Shell for ShellApp {
                 slot: Slot::EditTabs,
                 item: Some(index),
             } => self.edit_command(Command::EditTab(index)),
+            PointerEvent::Item {
+                slot: Slot::ThemeSwatches,
+                item: Some(index),
+            } => {
+                if let Some((_, hex)) = screens::THEME_PRESETS.get(index) {
+                    let stored = (*hex != screens::DEFAULT_THEME_HEX).then(|| (*hex).to_owned());
+                    self.apply_theme_color(stored);
+                }
+            }
             PointerEvent::Clicked(Slot::Buttons) => {
                 if let Some(index) = self.buttons.take_clicked()
                     && let Some(command) = self.commands.get(index).cloned()

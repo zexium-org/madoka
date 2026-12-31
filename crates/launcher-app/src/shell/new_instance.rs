@@ -2,10 +2,11 @@
 //!
 //! 導線: 入口は SideNav「新規作成」と一覧の「追加」の2つだが、どちらも
 //! この画面への遷移のみで、作成・取り込みの実行経路は画面下部の主操作
-//! 1つだけ。種別・版の選択はボタン列、再取得は版欄の1つだけに置く。
+//! 1つだけ。種別はアイコン付きカード、入力は1列に並べる。
 
 use std::path::PathBuf;
 
+use contixion::icons::IconName;
 use contixion::widget::Widgets;
 use contixion::widgets::view::View;
 use contixion::widgets::{CheckboxState, TextFieldState};
@@ -13,7 +14,7 @@ use launcher_core::{AppSelection, AppVersion, Arch, Bundle, Edition, Host, Kind}
 use launcher_providers::{Versions, has_provider};
 use rust_i18n::t;
 
-use super::{Command, Event, Screen, ShellApp, Slot};
+use super::{Command, Event, Screen, ShellApp, Slot, kind_icon};
 use crate::ops::{ConfigEntry, CreateRequest, ImportRequest, RestoreReport};
 use crate::strings;
 
@@ -29,9 +30,8 @@ const KINDS: [Kind; 8] = [
     Kind::Svvm,
 ];
 
-const LABEL_W: f32 = 160.0;
-const KIND_W: f32 = 196.0;
-const VERSION_W: f32 = 160.0;
+const CONTENT_W: f32 = 620.0;
+const VERSION_W: f32 = 140.0;
 const PER_ROW: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -418,69 +418,117 @@ impl ShellApp {
     pub(super) fn new_instance_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let host = self.services.host;
-        let mut page = View::column()
-            .width(width)
-            .with(self.header(t!("tab_new").into_owned(), Vec::new()));
+        let mut page = View::column().width(width).with(self.header_icon(
+            t!("tab_new").into_owned(),
+            IconName::Add,
+            Vec::new(),
+        ));
         page = self.with_notice(page);
+        let mut body = View::column()
+            .width(width.min(CONTENT_W))
+            .pad(24.0, 8.0, 24.0, 16.0);
 
-        // 種別: 利用できない種別はボタンにせず理由を添えて表示する。
-        let mut kind_rows: Vec<View> = Vec::new();
-        for chunk in KINDS.chunks(PER_ROW) {
-            let mut row = View::row().gap(8.0).align_center();
+        // 種別カード。利用できない種別は理由を添えて無効表示する。
+        body = body.with(field_label(
+            palette.sub,
+            IconName::Apps,
+            t!("kind").into_owned(),
+        ));
+        let accent = self.accent();
+        let tint = self.accent_tint();
+        for chunk in KINDS.chunks(2) {
+            let mut row = View::row().gap(8.0).pad(0.0, 0.0, 0.0, 8.0);
             for kind in chunk {
                 let index = KINDS.iter().position(|entry| entry == kind).unwrap_or(0);
-                row = row.with(match availability(*kind, host) {
-                    Availability::Available => self
-                        .button(
-                            strings::kind_label(*kind).to_owned(),
-                            Command::SelectKind(index),
-                            *kind == self.new_instance.kind,
-                        )
-                        .width(KIND_W),
-                    Availability::UnsupportedHost => View::text(
-                        format!(
-                            "{} ({})",
-                            strings::kind_label(*kind),
-                            strings::unsupported_host_badge(host)
-                        ),
-                        13.0,
-                        400.0,
-                        palette.sub,
-                    )
-                    .width(KIND_W),
-                    Availability::NoProvider => View::text(
-                        format!("{} ({})", strings::kind_label(*kind), t!("planned")),
-                        13.0,
-                        400.0,
-                        palette.sub,
-                    )
-                    .width(KIND_W),
-                });
+                let available = availability(*kind, host) == Availability::Available;
+                let selected = available && *kind == self.new_instance.kind;
+                let sub = kind_sub(*kind, host);
+                let mut card = View::row()
+                    .grow(1.0)
+                    .height(60.0)
+                    .pad(14.0, 0.0, 14.0, 0.0)
+                    .gap(12.0)
+                    .align_center()
+                    .radius(10.0)
+                    .border(
+                        if selected { 2.0 } else { 1.0 },
+                        if selected {
+                            accent
+                        } else {
+                            palette.card_border
+                        },
+                    );
+                if selected {
+                    card = card.fill(tint);
+                }
+                if !available {
+                    card = card.opacity(0.45);
+                }
+                card = card
+                    .with(View::icon(
+                        kind_icon(*kind),
+                        22.0,
+                        if selected { accent } else { palette.sub },
+                    ))
+                    .with(
+                        View::column()
+                            .grow(1.0)
+                            .gap(2.0)
+                            .with(View::text(
+                                strings::kind_label(*kind).to_owned(),
+                                14.0,
+                                600.0,
+                                palette.text,
+                            ))
+                            .with(View::text(sub, 12.0, 400.0, palette.sub)),
+                    );
+                if selected {
+                    card = card.with(View::icon(IconName::CheckmarkCircle, 18.0, accent));
+                }
+                if available {
+                    let (hovered, tag) = self.next_button_target(
+                        strings::kind_label(*kind).to_owned(),
+                        Command::SelectKind(index),
+                    );
+                    if hovered && !selected {
+                        card = card.border(1.0, accent);
+                    }
+                    card = card.target(tag);
+                }
+                row = row.with(card);
             }
-            kind_rows.push(row);
+            if chunk.len() == 1 {
+                row = row.with(View::empty().grow(1.0));
+            }
+            body = body.with(row);
         }
-        page = page.with(form_section(
-            palette.text,
-            t!("kind").into_owned(),
-            kind_rows,
-        ));
 
         let name = self
             .target_widget(
                 Slot::NewName,
                 self.new_instance.name.view(self.theme, self.scale),
             )
-            .width(360.0)
             .height(36.0);
-        page = page.with(form_row(palette.text, t!("name").into_owned(), name));
+        body = body
+            .with(field_label(
+                palette.sub,
+                IconName::Edit,
+                t!("name").into_owned(),
+            ))
+            .with(name);
         let group = self
             .target_widget(
                 Slot::NewGroup,
                 self.new_instance.group.view(self.theme, self.scale),
             )
-            .width(360.0)
             .height(36.0);
-        page = page.with(form_row(palette.text, t!("group").into_owned(), group));
+        body = body
+            .with(field_label(
+                palette.sub,
+                IconName::Group,
+                t!("group").into_owned(),
+            ))
+            .with(group);
 
         if self.new_instance.kind == Kind::Ymm4 {
             let normal = self.button(
@@ -493,81 +541,108 @@ impl ShellApp {
                 Command::SelectEdition(true),
                 self.new_instance.edition == Edition::Lite,
             );
-            page = page.with(form_row(
-                palette.text,
-                t!("edition").into_owned(),
-                View::row().gap(8.0).align_center().with(normal).with(lite),
-            ));
+            body = body
+                .with(field_label(
+                    palette.sub,
+                    IconName::Tag,
+                    t!("edition").into_owned(),
+                ))
+                .with(View::row().gap(8.0).align_center().with(normal).with(lite));
         }
 
         if self.new_instance.offers_import() {
-            let pick = self.button(t!("import_pick").into_owned(), Command::PickSource, false);
+            let pick = self.button_with_icon(
+                t!("import_pick").into_owned(),
+                IconName::FolderOpen,
+                Command::PickSource,
+                false,
+            );
             let mut control = View::row().gap(12.0).align_center().with(pick);
             if let Some(source) = self.new_instance.source.clone() {
-                let clear =
-                    self.button(t!("import_clear").into_owned(), Command::ClearSource, false);
+                let clear = self.icon_button(
+                    t!("import_clear").into_owned(),
+                    IconName::Close,
+                    Command::ClearSource,
+                );
                 control = control
-                    .with(View::text(
-                        source.display().to_string(),
-                        13.0,
-                        400.0,
-                        palette.sub,
-                    ))
+                    .with(
+                        View::text(source.display().to_string(), 13.0, 400.0, palette.sub)
+                            .grow(1.0),
+                    )
                     .with(clear);
             }
-            page = page.with(form_row(
-                palette.text,
-                t!("import_source").into_owned(),
-                control,
-            ));
+            body = body
+                .with(field_label(
+                    palette.sub,
+                    IconName::Import,
+                    t!("import_source").into_owned(),
+                ))
+                .with(control);
         }
 
         if self.new_instance.source.is_none() {
-            page = self.version_sections(page);
+            body = self.version_sections(body);
         }
 
-        let submit_label = if self.new_instance.source.is_some() {
-            t!("import_submit").into_owned()
-        } else {
-            t!("create").into_owned()
-        };
-        let submit = self.button_disabled(
-            submit_label,
+        let importing = self.new_instance.source.is_some();
+        let submit = self.button_disabled_icon(
+            if importing {
+                t!("import_submit").into_owned()
+            } else {
+                t!("create").into_owned()
+            },
+            if importing {
+                IconName::Import
+            } else {
+                IconName::Add
+            },
             Command::SubmitNewInstance,
-            true,
             !self.new_instance.can_submit(),
         );
-        let cancel = self.button(t!("cancel").into_owned(), Command::CancelNewInstance, false);
-        page.with(
+        let cancel = self.button_with_icon(
+            t!("cancel").into_owned(),
+            IconName::Close,
+            Command::CancelNewInstance,
+            false,
+        );
+        body = body.with(
             View::row()
-                .pad(24.0, 16.0, 24.0, 16.0)
+                .pad(0.0, 20.0, 0.0, 0.0)
                 .gap(8.0)
                 .align_center()
-                .with(submit)
-                .with(cancel),
-        )
+                .justify_end()
+                .with(cancel)
+                .with(submit),
+        );
+        page.with(body)
     }
 
-    fn version_sections(&mut self, mut page: View) -> View {
+    fn version_sections(&mut self, mut body: View) -> View {
         let palette = self.theme.palette(self.scale);
         let host = self.services.host;
         // 再取得はここ1つだけ。取得中は出さない。
-        let reload = (!matches!(self.new_instance.load, Load::Idle | Load::Loading))
-            .then(|| self.button(t!("reload").into_owned(), Command::ReloadVersions, false));
-        let versions = self.version_choices(false);
-        page = page.with(form_section_with_action(
-            palette.text,
-            t!("version").into_owned(),
-            reload,
-            versions,
-        ));
+        let mut head = field_label(palette.sub, IconName::Tag, t!("version").into_owned());
+        if !matches!(self.new_instance.load, Load::Idle | Load::Loading) {
+            let reload = self.icon_button(
+                t!("reload").into_owned(),
+                IconName::Refresh,
+                Command::ReloadVersions,
+            );
+            head = head.with(View::empty().grow(1.0)).with(reload);
+        }
+        body = body.with(head);
+        for row in self.version_choices(false) {
+            body = body.with(row);
+        }
         if self.new_instance.has_addon() {
-            let addons = self.version_choices(true);
-            page = page.with(form_section(
-                palette.text,
+            body = body.with(field_label(
+                palette.sub,
+                IconName::Plugin,
                 t!("addon_version").into_owned(),
-                addons,
             ));
+            for row in self.version_choices(true) {
+                body = body.with(row);
+            }
         }
         if self.new_instance.offers_bundle(host) {
             let checkbox = self
@@ -576,7 +651,14 @@ impl ShellApp {
                     self.new_instance.app_image.view(self.theme, self.scale),
                 )
                 .height(36.0);
-            page = page.with(form_row(palette.text, String::new(), checkbox));
+            body = body.with(
+                View::row()
+                    .pad(0.0, 12.0, 0.0, 0.0)
+                    .gap(8.0)
+                    .align_center()
+                    .with(View::icon(IconName::Archive, 18.0, palette.sub))
+                    .with(checkbox),
+            );
         }
         if self.new_instance.kind == Kind::Aviutl2 {
             let checkbox = self
@@ -585,26 +667,45 @@ impl ShellApp {
                     self.new_instance.recommended.view(self.theme, self.scale),
                 )
                 .height(36.0);
-            page = page.with(form_row(palette.text, String::new(), checkbox));
+            body = body.with(
+                View::row()
+                    .pad(0.0, 12.0, 0.0, 0.0)
+                    .gap(8.0)
+                    .align_center()
+                    .with(View::icon(IconName::Plugin, 18.0, palette.sub))
+                    .with(checkbox),
+            );
         }
-        page
+        body
     }
 
     fn version_choices(&mut self, addon: bool) -> Vec<View> {
         let palette = self.theme.palette(self.scale);
         match &self.new_instance.load {
-            Load::Idle | Load::Loading => vec![View::text(
-                t!("loading").into_owned(),
-                14.0,
-                400.0,
-                palette.sub,
-            )],
-            Load::Failed(reason) => vec![View::text(
-                format!("{}: {reason}", t!("load_failed")),
-                13.0,
-                400.0,
-                palette.sub,
-            )],
+            Load::Idle | Load::Loading => vec![
+                View::row()
+                    .gap(8.0)
+                    .align_center()
+                    .with(View::icon(IconName::ClockPending, 16.0, palette.sub))
+                    .with(View::text(
+                        t!("loading").into_owned(),
+                        14.0,
+                        400.0,
+                        palette.sub,
+                    )),
+            ],
+            Load::Failed(reason) => vec![
+                View::row()
+                    .gap(8.0)
+                    .align_center()
+                    .with(View::icon(IconName::AlertTriangle, 16.0, palette.sub))
+                    .with(View::text(
+                        format!("{}: {reason}", t!("load_failed")),
+                        13.0,
+                        400.0,
+                        palette.sub,
+                    )),
+            ],
             Load::Ready => {
                 let (choices, selected) = if addon {
                     (
@@ -629,7 +730,7 @@ impl ShellApp {
                     .chunks(PER_ROW)
                     .enumerate()
                     .map(|(row_index, chunk)| {
-                        let mut row = View::row().gap(8.0).align_center();
+                        let mut row = View::row().gap(8.0).pad(0.0, 0.0, 0.0, 8.0).align_center();
                         for (offset, version) in chunk.iter().enumerate() {
                             let index = row_index * PER_ROW + offset;
                             let command = if addon {
@@ -637,14 +738,17 @@ impl ShellApp {
                             } else {
                                 Command::SelectVersion(index)
                             };
-                            row = row.with(
-                                self.button(
+                            let button = if selected == Some(index) {
+                                self.button_with_icon(
                                     version_label(version),
+                                    IconName::Checkmark,
                                     command,
-                                    selected == Some(index),
+                                    true,
                                 )
-                                .width(VERSION_W),
-                            );
+                            } else {
+                                self.button(version_label(version), command, false)
+                            };
+                            row = row.with(button.width(VERSION_W));
                         }
                         row
                     })
@@ -654,47 +758,34 @@ impl ShellApp {
     }
 }
 
-/// ラベル列 + 操作列の1行。
-fn form_row(label_color: [f32; 4], label: String, control: View) -> View {
+/// 種別カードの補助文。対応ホスト、または利用できない理由。
+fn kind_sub(kind: Kind, host: Host) -> String {
+    match availability(kind, host) {
+        Availability::Available => {
+            t!("kind_supported", host = strings::host_label(host)).into_owned()
+        }
+        Availability::NoProvider => t!("planned").into_owned(),
+        Availability::UnsupportedHost => {
+            let supported: Vec<Host> = [Host::Windows, Host::Linux, Host::MacOs]
+                .into_iter()
+                .filter(|candidate| kind.supported_on(*candidate))
+                .collect();
+            match supported.as_slice() {
+                [only] => t!("kind_only", host = strings::host_label(*only)).into_owned(),
+                _ => strings::unsupported_host_badge(host),
+            }
+        }
+    }
+}
+
+/// 入力欄の上のラベル。
+fn field_label(color: [f32; 4], icon: IconName, label: String) -> View {
     View::row()
-        .pad(24.0, 10.0, 24.0, 10.0)
-        .gap(16.0)
+        .pad(0.0, 16.0, 0.0, 6.0)
+        .gap(8.0)
         .align_center()
-        .with(View::text(label, 14.0, 600.0, label_color).width(LABEL_W))
-        .with(control)
-}
-
-/// ラベル + 複数行の選択肢。
-fn form_section(label_color: [f32; 4], label: String, rows: Vec<View>) -> View {
-    form_section_with_action(label_color, label, None, rows)
-}
-
-fn form_section_with_action(
-    label_color: [f32; 4],
-    label: String,
-    action: Option<View>,
-    rows: Vec<View>,
-) -> View {
-    let mut head = View::row()
-        .pad(24.0, 10.0, 24.0, 4.0)
-        .gap(16.0)
-        .align_center()
-        .with(View::text(label, 14.0, 600.0, label_color).width(LABEL_W));
-    if let Some(action) = action {
-        head = head.with(action);
-    }
-    let mut section = View::column().with(head);
-    for row in rows {
-        section = section.with(
-            View::row()
-                .pad(24.0, 4.0, 24.0, 4.0)
-                .gap(16.0)
-                .align_center()
-                .with(View::empty().width(LABEL_W))
-                .with(row),
-        );
-    }
-    section
+        .with(View::icon(icon, 16.0, color))
+        .with(View::text(label, 13.0, 600.0, color))
 }
 
 #[cfg(test)]
