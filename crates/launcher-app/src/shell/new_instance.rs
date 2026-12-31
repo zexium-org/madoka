@@ -31,9 +31,6 @@ const KINDS: [Kind; 9] = [
     Kind::Beutl,
 ];
 
-const VERSION_W: f32 = 140.0;
-const PER_ROW: usize = 4;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Availability {
     Available,
@@ -552,11 +549,10 @@ impl ShellApp {
         }
 
         if self.new_instance.offers_import() {
-            let pick = self.button_with_icon(
+            let pick = self.icon_button(
                 t!("import_pick").into_owned(),
                 IconName::FolderOpen,
                 Command::PickSource,
-                false,
             );
             let mut control = View::row().gap(12.0).align_center().with(pick);
             if let Some(source) = self.new_instance.source.clone() {
@@ -582,11 +578,11 @@ impl ShellApp {
         }
 
         if self.new_instance.source.is_none() {
-            body = self.version_sections(body);
+            body = self.version_sections(body, width);
         }
 
         let importing = self.new_instance.source.is_some();
-        let submit = self.button_disabled_icon(
+        let submit = self.icon_button_disabled(
             if importing {
                 t!("import_submit").into_owned()
             } else {
@@ -598,13 +594,13 @@ impl ShellApp {
                 IconName::Add
             },
             Command::SubmitNewInstance,
+            true,
             !self.new_instance.can_submit(),
         );
-        let cancel = self.button_with_icon(
+        let cancel = self.icon_button(
             t!("cancel").into_owned(),
             IconName::Close,
             Command::CancelNewInstance,
-            false,
         );
         body = body.with(
             View::row()
@@ -618,7 +614,7 @@ impl ShellApp {
         page.with(body)
     }
 
-    fn version_sections(&mut self, mut body: View) -> View {
+    fn version_sections(&mut self, mut body: View, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let host = self.services.host;
         // 再取得はここ1つだけ。取得中は出さない。
@@ -632,7 +628,7 @@ impl ShellApp {
             head = head.with(View::empty().grow(1.0)).with(reload);
         }
         body = body.with(head);
-        for row in self.version_choices(false) {
+        for row in self.version_choices(false, width) {
             body = body.with(row);
         }
         if self.new_instance.has_addon() {
@@ -641,7 +637,7 @@ impl ShellApp {
                 IconName::Plugin,
                 t!("addon_version").into_owned(),
             ));
-            for row in self.version_choices(true) {
+            for row in self.version_choices(true, width) {
                 body = body.with(row);
             }
         }
@@ -680,7 +676,7 @@ impl ShellApp {
         body
     }
 
-    fn version_choices(&mut self, addon: bool) -> Vec<View> {
+    fn version_choices(&mut self, addon: bool, width: f32) -> Vec<View> {
         let palette = self.theme.palette(self.scale);
         match &self.new_instance.load {
             Load::Idle | Load::Loading => vec![
@@ -727,33 +723,37 @@ impl ShellApp {
                         palette.sub,
                     )];
                 }
-                choices
-                    .chunks(PER_ROW)
-                    .enumerate()
-                    .map(|(row_index, chunk)| {
-                        let mut row = View::row().gap(8.0).pad(0.0, 0.0, 0.0, 8.0).align_center();
-                        for (offset, version) in chunk.iter().enumerate() {
-                            let index = row_index * PER_ROW + offset;
-                            let command = if addon {
-                                Command::SelectAddon(index)
-                            } else {
-                                Command::SelectVersion(index)
-                            };
-                            let button = if selected == Some(index) {
-                                self.button_with_icon(
-                                    version_label(version),
-                                    IconName::Checkmark,
-                                    command,
-                                    true,
-                                )
-                            } else {
-                                self.button(version_label(version), command, false)
-                            };
-                            row = row.with(button.width(VERSION_W));
-                        }
-                        row
-                    })
-                    .collect()
+                // 固定幅に押し込むと長い版名が重なる。ラベル幅で折り返す。
+                let avail = (width - 48.0).max(120.0);
+                let mut rows = Vec::new();
+                let mut row = View::row().gap(8.0).pad(0.0, 0.0, 0.0, 8.0).align_center();
+                let mut used = 0.0_f32;
+                for (index, version) in choices.iter().enumerate() {
+                    let label = version_label(version);
+                    let chip_w = super::text_width_estimate(&label, 14.0)
+                        + if selected == Some(index) { 76.0 } else { 48.0 };
+                    if used > 0.0 && used + chip_w > avail {
+                        rows.push(row);
+                        row = View::row().gap(8.0).pad(0.0, 0.0, 0.0, 8.0).align_center();
+                        used = 0.0;
+                    }
+                    let command = if addon {
+                        Command::SelectAddon(index)
+                    } else {
+                        Command::SelectVersion(index)
+                    };
+                    let button = if selected == Some(index) {
+                        self.button_with_icon(label, IconName::Checkmark, command, true)
+                    } else {
+                        self.button(label, command, false)
+                    };
+                    used += chip_w + 8.0;
+                    row = row.with(button);
+                }
+                if used > 0.0 {
+                    rows.push(row);
+                }
+                rows
             }
         }
     }

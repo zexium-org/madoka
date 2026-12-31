@@ -445,11 +445,10 @@ impl ShellApp {
             ));
         }
 
-        let open = self.button_with_icon(
+        let open = self.icon_button(
             t!("open").into_owned(),
             IconName::FolderOpen,
             Command::OpenDataDirectory,
-            false,
         );
         body = body.with(setting_row(
             palette,
@@ -482,17 +481,15 @@ impl ShellApp {
             UpdateState::Applied => Some(t!("launcher_updated").into_owned()),
         };
         let action = match &self.settings.update {
-            UpdateState::Idle | UpdateState::UpToDate => Some(self.button_with_icon(
+            UpdateState::Idle | UpdateState::UpToDate => Some(self.icon_button(
                 t!("check_update").into_owned(),
                 IconName::Refresh,
                 Command::CheckUpdate,
-                false,
             )),
-            UpdateState::Available(_) => Some(self.button_with_icon(
+            UpdateState::Available(_) => Some(self.icon_button_primary(
                 t!("update").into_owned(),
                 IconName::Download,
                 Command::ApplyUpdate,
-                true,
             )),
             UpdateState::Checking | UpdateState::Installing(_) | UpdateState::Applied => None,
         };
