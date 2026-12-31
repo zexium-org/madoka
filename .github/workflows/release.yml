@@ -9,7 +9,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_HOME: 'C:\c'
 
 jobs:
   build:
@@ -37,6 +36,10 @@ jobs:
             archive: zip
     steps:
       - uses: actions/checkout@v7
+      - name: Short CARGO_HOME (Windows MAX_PATH)
+        if: runner.os == 'Windows'
+        run: echo "CARGO_HOME=C:\\c" >> $env:GITHUB_ENV
+        shell: pwsh
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
