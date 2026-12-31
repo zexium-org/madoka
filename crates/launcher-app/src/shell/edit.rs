@@ -28,12 +28,11 @@ use launcher_core::{
 use launcher_providers::{has_catalog, parse_aviutl2_manifest};
 use rust_i18n::t;
 
-use super::{Command, Event, Screen, ShellApp, Slot};
+use super::{Command, Event, Screen, ShellApp, Slot, kind_icon};
 use crate::deeplink::DeepLinkAction;
 use crate::ops::{AppUpdates, Browsed, ConfigEntry};
 use crate::strings;
 
-const TAB_W: f32 = 180.0;
 const PAGE_SIZE: usize = 100;
 const SUMMARY_CHARS: usize = 90;
 const THUMBNAIL_HEIGHT: f32 = 280.0;
@@ -70,6 +69,17 @@ impl Tab {
             Self::Commons => t!("edit_tab_commons").into_owned(),
             Self::JsonRegister => t!("json_direct_register").into_owned(),
             Self::Settings => t!("edit_tab_settings").into_owned(),
+        }
+    }
+
+    const fn icon(self) -> IconName {
+        match self {
+            Self::Version => IconName::InfoCircle,
+            Self::Plugins => IconName::Apps,
+            Self::Browse => IconName::Search,
+            Self::Commons => IconName::Copy,
+            Self::JsonRegister => IconName::Code,
+            Self::Settings => IconName::Settings,
         }
     }
 
@@ -175,7 +185,7 @@ impl Default for EditState {
             id: None,
             kind: Kind::Neoutl,
             tab: Tab::Plugins,
-            tabs: TabsState::new().with_orientation(TabsOrientation::Vertical),
+            tabs: TabsState::new().with_orientation(TabsOrientation::Horizontal),
             search: TextFieldState::new("")
                 .with_label(t!("search").into_owned())
                 .with_placeholder(t!("search_hint").into_owned()),
@@ -1481,10 +1491,14 @@ impl ShellApp {
                 IconName::ChevronLeft,
                 Command::Back,
             );
-            let page = View::column()
-                .width(width)
-                .stretch()
-                .with(self.header(t!("edit").into_owned(), vec![back]));
+            let page = View::column().width(width).stretch().with(
+                View::row()
+                    .pad(24.0, 16.0, 24.0, 8.0)
+                    .gap(14.0)
+                    .align_center()
+                    .with(back)
+                    .with(View::text(t!("edit").into_owned(), 20.0, 700.0, palette.text).grow(1.0)),
+            );
             return self
                 .with_notice(page)
                 .with(View::column().pad(24.0, 16.0, 24.0, 0.0).with(View::text(
@@ -1499,40 +1513,70 @@ impl ShellApp {
             IconName::ChevronLeft,
             Command::Back,
         );
-        let title = format!(
-            "{} ({})",
-            instance.config.name,
-            strings::kind_label(instance.config.kind)
-        );
-        let mut page = View::column()
-            .width(width)
-            .stretch()
-            .with(self.header(title, vec![back]));
+        // 見出しは一覧行と同じ形 (種別アイコン + 名前 + 補助文)。
+        // 名前と種別が同じときは種別を繰り返さない。
+        let config = &instance.config;
+        let kind = strings::kind_label(config.kind);
+        let mut meta = if config.name == kind {
+            config.app_version.clone()
+        } else {
+            format!("{kind} · {}", config.app_version)
+        };
+        if let Some(group) = &config.group {
+            meta = format!("{group} · {meta}");
+        }
+        let accent = self.accent();
+        let header = View::row()
+            .pad(24.0, 16.0, 24.0, 8.0)
+            .gap(14.0)
+            .align_center()
+            .with(back)
+            .with(
+                View::row()
+                    .size(40.0, 40.0)
+                    .radius(10.0)
+                    .fill(self.accent_tint())
+                    .align_center()
+                    .justify_center()
+                    .with(View::icon(kind_icon(config.kind), 20.0, accent)),
+            )
+            .with(
+                View::column()
+                    .grow(1.0)
+                    .gap(2.0)
+                    .with(View::text(config.name.clone(), 20.0, 700.0, palette.text))
+                    .with(View::text(meta, 13.0, 400.0, palette.sub)),
+            );
+        let mut page = View::column().width(width).stretch().with(header);
         page = self.with_notice(page);
-        let content_w = (width - TAB_W - 48.0).max(200.0);
-        if let Some(dialog) = self.deprecated_view(content_w) {
+        let content_w = (width - 48.0).max(200.0);
+        if let Some(dialog) = self.deprecated_view(width) {
             page = page.with(dialog);
         }
-        if let Some(preview) = self.update_preview_view(content_w) {
+        if let Some(preview) = self.update_preview_view(width) {
             page = page.with(preview);
         }
-        if let Some(pending) = self.pending_view(content_w) {
+        if let Some(pending) = self.pending_view(width) {
             page = page.with(pending);
         }
-        self.edit.tabs.items = Tab::ALL
-            .iter()
-            .map(|tab| TabItem::new(tab.label()))
-            .collect();
-        self.edit.tabs.selected_index = self.edit.tab.index();
-        let tabs = self
-            .target_widget(Slot::EditTabs, self.edit.tabs.view(self.theme, self.scale))
-            .width(TAB_W);
-        let content = match self
+        // 詳細表示中はタブを出さない (選択中タブと中身が食い違うため)。
+        let viewing = self
             .edit
             .viewing_package_id
             .as_deref()
-            .and_then(|id| self.edit.package(id).cloned())
-        {
+            .and_then(|id| self.edit.package(id).cloned());
+        if viewing.is_none() {
+            self.edit.tabs.items = Tab::ALL
+                .iter()
+                .map(|tab| TabItem::new(tab.label()))
+                .collect();
+            self.edit.tabs.selected_index = self.edit.tab.index();
+            let tabs = self
+                .target_widget(Slot::EditTabs, self.edit.tabs.view(self.theme, self.scale))
+                .width(content_w);
+            page = page.with(View::column().pad(24.0, 4.0, 24.0, 0.0).with(tabs));
+        }
+        let content = match viewing {
             Some(package) => self.detail_view(&instance, &package, content_w),
             None => match self.edit.tab {
                 Tab::Version => self.version_view(&instance, content_w),
@@ -1544,12 +1588,47 @@ impl ShellApp {
             },
         };
         page.with(
-            View::row()
-                .pad(24.0, 8.0, 24.0, 16.0)
-                .gap(24.0)
-                .with(tabs)
+            View::column()
+                .pad(24.0, 16.0, 24.0, 16.0)
                 .with(content.width(content_w).stretch()),
         )
+    }
+
+    /// タブ本文の見出し。アイコン + 題名、操作は右端に揃える
+    /// (設定画面の行と同じ配置)。
+    fn tab_heading(&self, tab: Tab, title: String, actions: Vec<View>) -> View {
+        let palette = self.theme.palette(self.scale);
+        let mut row = View::row()
+            .gap(10.0)
+            .align_center()
+            .with(View::icon(tab.icon(), 18.0, palette.sub))
+            .with(View::text(title, 16.0, 600.0, palette.text).grow(1.0));
+        for action in actions {
+            row = row.with(action);
+        }
+        row
+    }
+
+    /// 詳細内の節見出し。
+    fn section_heading(&self, icon: IconName, title: String) -> View {
+        let palette = self.theme.palette(self.scale);
+        View::row()
+            .pad(0.0, 12.0, 0.0, 0.0)
+            .gap(10.0)
+            .align_center()
+            .with(View::icon(icon, 18.0, palette.sub))
+            .with(View::text(title, 15.0, 600.0, palette.text))
+    }
+
+    /// 空状態。アイコン + 一文だけを置く。
+    fn empty_state(&self, icon: IconName, text: String) -> View {
+        let palette = self.theme.palette(self.scale);
+        View::row()
+            .pad(0.0, 24.0, 0.0, 24.0)
+            .gap(10.0)
+            .align_center()
+            .with(View::icon(icon, 20.0, palette.sub))
+            .with(View::text(text, 14.0, 400.0, palette.sub))
     }
 
     fn dialog_section(&self, title: String, rows: Vec<View>, width: f32) -> View {
@@ -1559,7 +1638,13 @@ impl ShellApp {
             .pad(24.0, 12.0, 24.0, 12.0)
             .gap(8.0)
             .border_bottom(1.0, palette.card_border)
-            .with(body_text(title, 15.0, 600.0, palette.text, width));
+            .with(
+                View::row()
+                    .gap(10.0)
+                    .align_center()
+                    .with(View::icon(IconName::AlertTriangle, 18.0, palette.sub))
+                    .with(body_text(title, 15.0, 600.0, palette.text, width - 28.0)),
+            );
         for row in rows {
             section = section.with(row);
         }
@@ -1614,6 +1699,7 @@ impl ShellApp {
             View::row()
                 .gap(8.0)
                 .align_center()
+                .justify_end()
                 .with(close)
                 .with(suppress),
         );
@@ -1658,8 +1744,9 @@ impl ShellApp {
             View::row()
                 .gap(8.0)
                 .align_center()
-                .with(confirm)
-                .with(cancel),
+                .justify_end()
+                .with(cancel)
+                .with(confirm),
         );
         let title = format!(
             "{} {}",
@@ -1693,8 +1780,9 @@ impl ShellApp {
             View::row()
                 .gap(8.0)
                 .align_center()
-                .with(confirm)
-                .with(cancel),
+                .justify_end()
+                .with(cancel)
+                .with(confirm),
         );
         let _ = palette;
         Some(self.dialog_section(title, rows, width))
@@ -1703,38 +1791,67 @@ impl ShellApp {
     fn version_view(&mut self, instance: &Instance, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let config = &instance.config;
-        let mut lines = vec![format!(
-            "{}: {}",
-            t!("kind"),
-            strings::kind_label(config.kind)
+        // 設定画面と同じ 1行1項目 (アイコン + ラベル + 右端の値)。
+        let mut rows: Vec<(IconName, String, String)> = vec![(
+            kind_icon(config.kind),
+            t!("kind").into_owned(),
+            strings::kind_label(config.kind).to_owned(),
         )];
         if config.kind == Kind::Ymm4 {
-            lines.push(format!(
-                "{}: {}",
-                t!("edition"),
-                strings::edition_label(config.edition)
+            rows.push((
+                IconName::Apps,
+                t!("edition").into_owned(),
+                strings::edition_label(config.edition).into_owned(),
             ));
         }
-        lines.push(format!("{}: {}", t!("version"), config.app_version));
-        if let Some(addon) = &config.addon_version {
-            lines.push(format!("{}: {addon}", t!("addon_version")));
-        }
-        lines.push(format!(
-            "{}: {}",
-            t!("group"),
-            config.group.as_deref().unwrap_or(&t!("ungrouped"))
+        rows.push((
+            IconName::Tag,
+            t!("version").into_owned(),
+            config.app_version.clone(),
         ));
-        lines.push(format!("{}: {}", t!("plugins"), config.plugins.len()));
+        if let Some(addon) = &config.addon_version {
+            rows.push((
+                IconName::Tag,
+                t!("addon_version").into_owned(),
+                addon.clone(),
+            ));
+        }
+        rows.push((
+            IconName::Folder,
+            t!("group").into_owned(),
+            config
+                .group
+                .clone()
+                .unwrap_or_else(|| t!("ungrouped").into_owned()),
+        ));
+        rows.push((
+            IconName::Apps,
+            t!("plugins").into_owned(),
+            t!("items_count", count = config.plugins.len()).into_owned(),
+        ));
         let update = self.icon_button_primary(
             t!("update_all").into_owned(),
             IconName::Download,
             Command::EditRequestUpdateAll,
         );
-        let mut page = View::column().gap(10.0);
-        for line in lines {
-            page = page.with(body_text(line, 14.0, 400.0, palette.text, width));
+        let mut page = View::column().stretch().with(self.tab_heading(
+            Tab::Version,
+            Tab::Version.label(),
+            vec![update],
+        ));
+        for (icon, label, value) in rows {
+            page = page.with(
+                View::row()
+                    .pad(0.0, 12.0, 0.0, 12.0)
+                    .gap(12.0)
+                    .align_center()
+                    .border_bottom(1.0, palette.card_border)
+                    .with(View::icon(icon, 18.0, palette.sub))
+                    .with(View::text(label, 14.0, 600.0, palette.text).grow(1.0))
+                    .with(body_text(value, 14.0, 400.0, palette.sub, width / 2.0)),
+            );
         }
-        page.with(View::row().with(update))
+        page
     }
 
     fn plugins_view(&mut self, instance: &Instance, width: f32) -> View {
@@ -1754,22 +1871,18 @@ impl ShellApp {
             IconName::Import,
             Command::EditImportConfig,
         );
-        let mut page = View::column().gap(12.0).with(
-            View::row()
-                .gap(8.0)
-                .align_center()
-                .with(scan)
-                .with(export)
-                .with(import),
+        let title = format!(
+            "{} {}",
+            Tab::Plugins.label(),
+            t!("items_count", count = instance.config.plugins.len())
         );
+        let mut page = View::column().stretch().with(self.tab_heading(
+            Tab::Plugins,
+            title,
+            vec![scan, export, import],
+        ));
         if instance.config.plugins.is_empty() {
-            return page.with(body_text(
-                t!("no_plugins").into_owned(),
-                14.0,
-                400.0,
-                palette.sub,
-                width,
-            ));
+            return page.with(self.empty_state(IconName::Apps, t!("no_plugins").into_owned()));
         }
         for record in &instance.config.plugins {
             let mut title = record.id.clone();
@@ -1777,7 +1890,7 @@ impl ShellApp {
                 title.push_str(&format!(" ({})", t!("paused")));
             }
             let meta = format!(
-                "{} | {}: {}",
+                "{} · {}: {}",
                 record.version,
                 t!("files"),
                 record.files.len()
@@ -1823,17 +1936,11 @@ impl ShellApp {
     fn browse_view(&mut self, instance: &Instance, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         if !has_catalog(self.edit.kind) {
-            return body_text(
-                t!("no_catalog").into_owned(),
-                14.0,
-                400.0,
-                palette.sub,
-                width,
-            );
+            return self.empty_state(IconName::Search, t!("no_catalog").into_owned());
         }
         let packages = match &self.edit.catalog {
             Catalog::Idle | Catalog::Loading => {
-                return body_text(t!("loading").into_owned(), 14.0, 400.0, palette.sub, width);
+                return self.empty_state(IconName::Clock, t!("loading").into_owned());
             }
             Catalog::Failed(reason) => {
                 let reason = reason.clone();
@@ -1842,16 +1949,23 @@ impl ShellApp {
                     IconName::Refresh,
                     Command::EditReloadCatalog,
                 );
-                return View::column()
-                    .gap(8.0)
-                    .with(body_text(
-                        format!("{}: {reason}", t!("load_failed")),
-                        13.0,
-                        400.0,
-                        palette.sub,
-                        width,
-                    ))
-                    .with(View::row().with(reload));
+                return View::column().stretch().with(
+                    View::row()
+                        .gap(10.0)
+                        .align_center()
+                        .with(View::icon(IconName::AlertTriangle, 18.0, palette.sub))
+                        .with(
+                            body_text(
+                                format!("{}: {reason}", t!("load_failed")),
+                                13.0,
+                                400.0,
+                                palette.sub,
+                                width - 96.0,
+                            )
+                            .grow(1.0),
+                        )
+                        .with(reload),
+                );
             }
             Catalog::Ready(packages) => packages.clone(),
         };
@@ -1861,7 +1975,7 @@ impl ShellApp {
                 Slot::EditSearch,
                 self.edit.search.view(self.theme, self.scale),
             )
-            .width((width - 140.0).max(160.0))
+            .width((width - 56.0).max(160.0))
             .height(36.0);
         let refresh = self.icon_button(
             t!("refresh").into_owned(),
@@ -1906,13 +2020,7 @@ impl ShellApp {
             width,
         ));
         if shown.is_empty() {
-            return page.with(body_text(
-                t!("no_match").into_owned(),
-                14.0,
-                400.0,
-                palette.sub,
-                width,
-            ));
+            return page.with(self.empty_state(IconName::Search, t!("no_match").into_owned()));
         }
         let total = shown.len();
         let limit = self.edit.browse_limit.min(total);
@@ -1931,6 +2039,7 @@ impl ShellApp {
                     .pad(0.0, 12.0, 0.0, 0.0)
                     .gap(8.0)
                     .align_center()
+                    .justify_center()
                     .with(more)
                     .with(View::text(
                         format!("{limit} / {total}"),
@@ -2162,15 +2271,9 @@ impl ShellApp {
         );
         if items.is_empty() {
             return View::column()
-                .gap(12.0)
-                .with(View::row().with(guide))
-                .with(body_text(
-                    t!("commons_no_ids").into_owned(),
-                    14.0,
-                    400.0,
-                    palette.sub,
-                    width,
-                ));
+                .stretch()
+                .with(self.tab_heading(Tab::Commons, Tab::Commons.label(), vec![guide]))
+                .with(self.empty_state(IconName::Copy, t!("commons_no_ids").into_owned()));
         }
         let copy_all = self.icon_button_primary(
             t!("commons_copy_all").into_owned(),
@@ -2187,15 +2290,11 @@ impl ShellApp {
             IconName::SelectNone,
             Command::EditCommonsDeselectAll,
         );
-        let mut page = View::column().gap(12.0).with(
-            View::row()
-                .gap(8.0)
-                .align_center()
-                .with(copy_all)
-                .with(select_all)
-                .with(deselect_all)
-                .with(guide),
-        );
+        let mut page = View::column().stretch().with(self.tab_heading(
+            Tab::Commons,
+            Tab::Commons.label(),
+            vec![select_all, deselect_all, guide, copy_all],
+        ));
         self.edit.commons_ids = items.iter().map(|(_, _, id)| id.clone()).collect();
         for (plugin_id, name, commons_id) in &items {
             let selected = self.edit.selected_commons.contains(commons_id);
@@ -2277,13 +2376,12 @@ impl ShellApp {
             .width(width)
             .height(220.0);
         let mut page = View::column()
+            .stretch()
             .gap(12.0)
-            .with(body_text(
-                t!("json_direct_register").into_owned(),
-                16.0,
-                600.0,
-                palette.text,
-                width,
+            .with(self.tab_heading(
+                Tab::JsonRegister,
+                Tab::JsonRegister.label(),
+                vec![sample, submit],
             ))
             .with(body_text(
                 t!("json_register_help").into_owned(),
@@ -2292,13 +2390,6 @@ impl ShellApp {
                 palette.sub,
                 width,
             ))
-            .with(
-                View::row()
-                    .gap(8.0)
-                    .align_center()
-                    .with(sample)
-                    .with(submit),
-            )
             .with(input);
         if let Some(status) = &self.edit.json_status {
             let text = match status {
@@ -2341,25 +2432,22 @@ impl ShellApp {
             true,
             !self.edit.can_save(),
         );
+        // 設定画面と同じ 1行1項目。保存は見出しの右端。
+        let row = |icon: IconName, label: String, control: View| {
+            View::row()
+                .pad(0.0, 12.0, 0.0, 12.0)
+                .gap(12.0)
+                .align_center()
+                .border_bottom(1.0, palette.card_border)
+                .with(View::icon(icon, 18.0, palette.sub))
+                .with(View::text(label, 14.0, 600.0, palette.text).grow(1.0))
+                .with(control)
+        };
         View::column()
-            .gap(12.0)
-            .with(body_text(
-                t!("name").into_owned(),
-                14.0,
-                600.0,
-                palette.text,
-                width,
-            ))
-            .with(name)
-            .with(body_text(
-                t!("group").into_owned(),
-                14.0,
-                600.0,
-                palette.text,
-                width,
-            ))
-            .with(group)
-            .with(View::row().with(save))
+            .stretch()
+            .with(self.tab_heading(Tab::Settings, Tab::Settings.label(), vec![save]))
+            .with(row(IconName::Edit, t!("name").into_owned(), name))
+            .with(row(IconName::Folder, t!("group").into_owned(), group))
     }
 }
 
@@ -2411,30 +2499,25 @@ impl ShellApp {
             Command::EditDetails(None),
         );
         let action = self.package_action(package, status);
-        let mut header = View::row()
-            .gap(12.0)
-            .align_center()
-            .with(back)
-            .with(
-                View::column()
-                    .grow(1.0)
-                    .gap(2.0)
-                    .with(body_text(
-                        package.name.clone(),
-                        20.0,
-                        700.0,
-                        palette.text,
-                        width - 320.0,
-                    ))
-                    .with(body_text(
-                        status_label(status),
-                        12.0,
-                        400.0,
-                        palette.sub,
-                        width - 320.0,
-                    )),
-            )
-            .with(action);
+        let mut header = View::row().gap(12.0).align_center().with(back).with(
+            View::column()
+                .grow(1.0)
+                .gap(2.0)
+                .with(body_text(
+                    package.name.clone(),
+                    20.0,
+                    700.0,
+                    palette.text,
+                    width - 320.0,
+                ))
+                .with(body_text(
+                    status_label(status),
+                    12.0,
+                    400.0,
+                    palette.sub,
+                    width - 320.0,
+                )),
+        );
         if let Some(commons_id) = &package.niconi_commons_id {
             let copy = self.icon_button(
                 format!("{} {commons_id}", t!("copy")),
@@ -2443,6 +2526,8 @@ impl ShellApp {
             );
             header = header.with(copy);
         }
+        // 主操作は右端。
+        header = header.with(action);
         let author = self.button(
             package.author.clone(),
             Command::EditAuthor(package.author.clone()),
@@ -2508,13 +2593,8 @@ impl ShellApp {
         if !package.screenshots.is_empty() {
             page = page.with(self.screenshot_view(package, width));
         }
-        page = page.with(body_text(
-            t!("package_overview").into_owned(),
-            15.0,
-            600.0,
-            palette.text,
-            width,
-        ));
+        page = page
+            .with(self.section_heading(IconName::InfoCircle, t!("package_overview").into_owned()));
         for view in self.markdown_views(&package.summary, width) {
             page = page.with(view);
         }
@@ -2534,25 +2614,14 @@ impl ShellApp {
                 );
                 buttons.push((license.name.clone(), button));
             }
-            page = page.with(body_text(
-                t!("license").into_owned(),
-                15.0,
-                600.0,
-                palette.text,
-                width,
-            ));
+            page =
+                page.with(self.section_heading(IconName::InfoCircle, t!("license").into_owned()));
             for row in wrapped_buttons(buttons, width) {
                 page = page.with(row);
             }
         }
         if let Some(changelog) = &package.changelog {
-            page = page.with(body_text(
-                t!("changelog").into_owned(),
-                15.0,
-                600.0,
-                palette.text,
-                width,
-            ));
+            page = page.with(self.section_heading(IconName::Clock, t!("changelog").into_owned()));
             let installed = instance
                 .config
                 .plugins

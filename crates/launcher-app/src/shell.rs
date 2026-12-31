@@ -32,8 +32,8 @@ use contixion::tokens::{Scale, Theme};
 use contixion::widget::{PointerEvent, Pool, ScrollHost, WidgetId, Widgets};
 use contixion::widgets::view::View;
 use contixion::widgets::{
-    ButtonSize, ButtonState, ButtonTreatment, ButtonVariant, DropzoneState, ScrollAxes,
-    ScrollViewState, SidenavItem, SidenavState,
+    ActionButtonSize, ActionButtonState, ButtonSize, ButtonState, ButtonTreatment, ButtonVariant,
+    DropzoneState, ScrollAxes, ScrollViewState, SidenavItem, SidenavState,
 };
 use launcher_core::{Host, Instance, InstanceId, Kind, Package, SortOrder};
 use rust_i18n::t;
@@ -259,6 +259,8 @@ pub struct ShellApp {
     scroll: ScrollViewState,
     buttons: Pool<ButtonState>,
     commands: Vec<Command>,
+    action_buttons: Pool<ActionButtonState>,
+    action_commands: Vec<Command>,
     instances: Vec<Instance>,
     failures: Vec<String>,
     notice: Option<String>,
@@ -291,6 +293,7 @@ contixion::editor_fields!(ShellApp, editing, chrome, scale);
 contixion::widget_slots!(ShellApp, ui, pub enum Slot {
     Nav => nav,
     Buttons => buttons,
+    ActionButtons => action_buttons,
     Token => settings.token [Text, Ime],
     Dns => settings.dns [Text, Ime],
     ThemeColor => settings.theme_color [Text, Ime],
@@ -363,6 +366,8 @@ impl ShellApp {
             scroll: ScrollViewState::new(ScrollAxes::Vertical),
             buttons: Pool::new(),
             commands: Vec::new(),
+            action_buttons: Pool::new(),
+            action_commands: Vec::new(),
             instances: Vec::new(),
             failures: Vec::new(),
             notice: None,
@@ -844,7 +849,7 @@ impl ShellApp {
     }
 
     pub(super) fn button(&mut self, label: String, command: Command, primary: bool) -> View {
-        self.button_styled(label, None, command, primary, false, false)
+        self.button_styled(label, None, command, primary, false)
     }
 
     pub(super) fn button_disabled(
@@ -854,7 +859,7 @@ impl ShellApp {
         primary: bool,
         disabled: bool,
     ) -> View {
-        self.button_styled(label, None, command, primary, disabled, false)
+        self.button_styled(label, None, command, primary, disabled)
     }
 
     /// アイコン付きボタン。主操作とメニュー項目に使う。
@@ -865,12 +870,12 @@ impl ShellApp {
         command: Command,
         primary: bool,
     ) -> View {
-        self.button_styled(label, Some(icon), command, primary, false, false)
+        self.button_styled(label, Some(icon), command, primary, false)
     }
 
     /// アイコンだけのボタン。ラベルはツールチップと読み上げ用に保持する。
     pub(super) fn icon_button(&mut self, label: String, icon: IconName, command: Command) -> View {
-        self.button_styled(label, Some(icon), command, false, false, true)
+        self.action_button(label, icon, command, false, false)
     }
 
     /// 主操作のアイコンだけのボタン。
@@ -880,7 +885,7 @@ impl ShellApp {
         icon: IconName,
         command: Command,
     ) -> View {
-        self.button_styled(label, Some(icon), command, true, false, true)
+        self.action_button(label, icon, command, true, false)
     }
 
     /// 無効化できるアイコンだけのボタン。
@@ -892,7 +897,7 @@ impl ShellApp {
         primary: bool,
         disabled: bool,
     ) -> View {
-        self.button_styled(label, Some(icon), command, primary, disabled, true)
+        self.action_button(label, icon, command, primary, disabled)
     }
 
     fn button_styled(
@@ -902,17 +907,15 @@ impl ShellApp {
         command: Command,
         primary: bool,
         disabled: bool,
-        label_hidden: bool,
     ) -> View {
         let (theme, scale) = (self.theme, self.scale);
         let (index, button) = self
             .buttons
             .next_with(|| ButtonState::new("").with_size(ButtonSize::M));
-        let hovered = button.hovered;
-        button.label = label.clone();
+        button.label = label;
         button.options.is_disabled = disabled;
         button.options.icon = icon;
-        button.options.is_label_hidden = label_hidden;
+        button.options.is_label_hidden = false;
         button.options.variant = if primary {
             ButtonVariant::Accent
         } else {
@@ -925,34 +928,69 @@ impl ShellApp {
             ButtonTreatment::Outline
         };
         self.commands.push(command);
-        let view = button
+        button
             .view(theme, scale)
             .height(36.0)
-            .target(WidgetId::new(Slot::Buttons, Some(index)).tag());
-        if !label_hidden {
-            return view;
-        }
-        // アイコンだけのボタンは正方形に寄せ、ホバーでラベルを出す。
-        // 吹き出しはボタンの下に右端を揃えて重ねる (右端の操作でも
-        // ウィンドウ外へはみ出さない)。
-        let view = view.width(40.0).min_width(40.0);
+            .target(WidgetId::new(Slot::Buttons, Some(index)).tag())
+    }
+
+    /// アイコンだけの操作。contixion のアイコン専用部品 `ActionButton`
+    /// (L サイズ) で描く。主操作は emphasized + selected で accent 面にし、
+    /// それ以外は quiet (枠・面なし、ホバーで面が出る) にする。
+    /// ラベルはツールチップと読み上げ用に保持する。
+    fn action_button(
+        &mut self,
+        label: String,
+        icon: IconName,
+        command: Command,
+        primary: bool,
+        disabled: bool,
+    ) -> View {
+        let (theme, scale) = (self.theme, self.scale);
+        let (index, button) = self
+            .action_buttons
+            .next_with(|| ActionButtonState::new().with_size(ActionButtonSize::L));
+        let hovered = button.hovered;
+        button.options.label = Some(label.clone());
+        button.options.icon = Some(icon);
+        button.options.hide_label = true;
+        button.options.is_disabled = disabled;
+        button.options.is_quiet = !primary;
+        button.options.is_emphasized = primary;
+        // クリックで selected が反転するが、描画のたびにここで戻す。
+        button.options.is_selected = primary;
+        let side = button.height(scale);
+        self.action_commands.push(command);
+        let view = button
+            .view(theme, scale)
+            .width(side)
+            .min_width(side)
+            .target(WidgetId::new(Slot::ActionButtons, Some(index)).tag());
         if !hovered || disabled {
             return view;
         }
+        // ホバーでラベルを出す。吹き出しはボタンの上に右端を揃えて
+        // 重ねる (右端の操作でもウィンドウ外へはみ出さない)。
         let palette = theme.palette(scale);
         let tip_w = text_width_estimate(&label, 12.0) + 20.0;
+        // 不透明な面 + 影で浮かせる。出す位置はボタンの上: 下に出すと
+        // 後から描く行の文字が吹き出しの上に重なって読めなくなる
+        // (描画順はツリー順で、吹き出しだけを最前面にできない)。
+        let mut tip_bg = palette.card_bg;
+        tip_bg[3] = 1.0;
         let tip = View::row()
             .width(tip_w)
             .height(26.0)
             .pad_x(10.0)
             .align_center()
             .justify_center()
-            .fill(palette.bar_bg)
+            .fill(tip_bg)
             .border(1.0, palette.card_border)
             .radius(6.0)
+            .shadow([0.0, 0.0, 0.0, 0.35], [0.0, 2.0], 8.0, 0.0)
             .with(View::text(label, 12.0, 600.0, palette.text))
-            .at(40.0 - tip_w, 40.0);
-        View::boxed().size(40.0, 36.0).with(view).with(tip)
+            .at(side - tip_w, -30.0);
+        View::boxed().size(side, side).with(view).with(tip)
     }
 
     /// 次のボタン枠を確保し、ホバー状態と対象タグを返す。
@@ -992,10 +1030,6 @@ impl ShellApp {
     pub(super) fn accent_tint(&self) -> [f32; 4] {
         let [r, g, b, _] = self.accent();
         [r, g, b, 0.16]
-    }
-
-    pub(super) fn header(&mut self, title: String, actions: Vec<View>) -> View {
-        self.header_inner(title, None, actions)
     }
 
     pub(super) fn header_icon(
@@ -1216,8 +1250,10 @@ impl Shell for ShellApp {
 
     fn parts(&mut self, [lw, lh]: [f32; 2]) -> Parts {
         self.buttons.begin();
+        self.action_buttons.begin();
         self.edit.commons_checks.begin();
         self.commands.clear();
+        self.action_commands.clear();
         self.sync_screenshot();
         self.poll_settings();
         self.rebuild_nav();
@@ -1291,6 +1327,13 @@ impl Shell for ShellApp {
             PointerEvent::Clicked(Slot::Buttons) => {
                 if let Some(index) = self.buttons.take_clicked()
                     && let Some(command) = self.commands.get(index).cloned()
+                {
+                    self.command(command);
+                }
+            }
+            PointerEvent::Clicked(Slot::ActionButtons) => {
+                if let Some(index) = self.action_buttons.take_clicked()
+                    && let Some(command) = self.action_commands.get(index).cloned()
                 {
                     self.command(command);
                 }
