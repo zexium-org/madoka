@@ -12,7 +12,9 @@
 //! - 各画面の主操作は1つだけ (Main: 新規作成、行: 起動)。同じ操作のボタンを
 //!   複数置かない。設定は保存ボタンを持たず、変更を即時に反映する。
 //! - 情報は「名前 / 種別・版 / グループ / プラグイン数」の1行に整理し、
-//!   詳細は編集画面へ寄せる。操作と項目には contixion-icons を添える。
+//!   詳細は編集画面へ寄せる。意図が分かる操作はアイコンだけにし、
+//!   ラベルはホバー時のツールチップで出す。選択肢・名前・版など
+//!   文字自体が情報のものだけ文字を残す。
 //! - SideNav は固定表示 (header オーバーレイ)、本文だけが縦スクロールする。
 
 use std::collections::{HashMap, VecDeque};
@@ -53,6 +55,20 @@ use screens::{SettingsState, UpdateState};
 const NAV_W: f32 = 208.0;
 const HEADER_H: f32 = 56.0;
 const ROW_H: f32 = 64.0;
+
+/// 文字幅の概算。全角はフォントサイズ、半角はその約6割。
+/// チップの折り返し判定とツールチップ幅に使う。実測より少し広く取る。
+pub(super) fn text_width_estimate(text: &str, font_size: f32) -> f32 {
+    text.chars()
+        .map(|c| {
+            if (c as u32) < 0x1100 {
+                font_size * 0.62
+            } else {
+                font_size * 1.05
+            }
+        })
+        .sum()
+}
 
 /// 種別ごとのアイコン。一覧のアバターと新規作成のカードで共用する。
 pub(super) const fn kind_icon(kind: Kind) -> IconName {
@@ -852,20 +868,31 @@ impl ShellApp {
         self.button_styled(label, Some(icon), command, primary, false, false)
     }
 
-    /// 無効化できるアイコン付き主操作ボタン。
-    pub(super) fn button_disabled_icon(
+    /// アイコンだけのボタン。ラベルはツールチップと読み上げ用に保持する。
+    pub(super) fn icon_button(&mut self, label: String, icon: IconName, command: Command) -> View {
+        self.button_styled(label, Some(icon), command, false, false, true)
+    }
+
+    /// 主操作のアイコンだけのボタン。
+    pub(super) fn icon_button_primary(
         &mut self,
         label: String,
         icon: IconName,
         command: Command,
-        disabled: bool,
     ) -> View {
-        self.button_styled(label, Some(icon), command, true, disabled, false)
+        self.button_styled(label, Some(icon), command, true, false, true)
     }
 
-    /// アイコンだけのボタン。ラベルは読み上げ用に保持する。
-    pub(super) fn icon_button(&mut self, label: String, icon: IconName, command: Command) -> View {
-        self.button_styled(label, Some(icon), command, false, false, true)
+    /// 無効化できるアイコンだけのボタン。
+    pub(super) fn icon_button_disabled(
+        &mut self,
+        label: String,
+        icon: IconName,
+        command: Command,
+        primary: bool,
+        disabled: bool,
+    ) -> View {
+        self.button_styled(label, Some(icon), command, primary, disabled, true)
     }
 
     fn button_styled(
@@ -881,7 +908,8 @@ impl ShellApp {
         let (index, button) = self
             .buttons
             .next_with(|| ButtonState::new("").with_size(ButtonSize::M));
-        button.label = label;
+        let hovered = button.hovered;
+        button.label = label.clone();
         button.options.is_disabled = disabled;
         button.options.icon = icon;
         button.options.is_label_hidden = label_hidden;
@@ -897,10 +925,34 @@ impl ShellApp {
             ButtonTreatment::Outline
         };
         self.commands.push(command);
-        button
+        let view = button
             .view(theme, scale)
             .height(36.0)
-            .target(WidgetId::new(Slot::Buttons, Some(index)).tag())
+            .target(WidgetId::new(Slot::Buttons, Some(index)).tag());
+        if !label_hidden {
+            return view;
+        }
+        // アイコンだけのボタンは正方形に寄せ、ホバーでラベルを出す。
+        // 吹き出しはボタンの下に右端を揃えて重ねる (右端の操作でも
+        // ウィンドウ外へはみ出さない)。
+        let view = view.width(40.0).min_width(40.0);
+        if !hovered || disabled {
+            return view;
+        }
+        let palette = theme.palette(scale);
+        let tip_w = text_width_estimate(&label, 12.0) + 20.0;
+        let tip = View::row()
+            .width(tip_w)
+            .height(26.0)
+            .pad_x(10.0)
+            .align_center()
+            .justify_center()
+            .fill(palette.bar_bg)
+            .border(1.0, palette.card_border)
+            .radius(6.0)
+            .with(View::text(label, 12.0, 600.0, palette.text))
+            .at(40.0 - tip_w, 40.0);
+        View::boxed().size(40.0, 36.0).with(view).with(tip)
     }
 
     /// 次のボタン枠を確保し、ホバー状態と対象タグを返す。
@@ -993,11 +1045,10 @@ impl ShellApp {
 
     fn main_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
-        let add = self.button_with_icon(
+        let add = self.icon_button_primary(
             t!("add_instance").into_owned(),
             IconName::Add,
             Command::NewInstance,
-            true,
         );
         let mut page = View::column().width(width).stretch().with(self.header_icon(
             t!("tab_instances").into_owned(),
@@ -1016,11 +1067,10 @@ impl ShellApp {
             );
         }
         if self.instances.is_empty() {
-            let add = self.button_with_icon(
+            let add = self.icon_button_primary(
                 t!("add_instance").into_owned(),
                 IconName::Add,
                 Command::NewInstance,
-                true,
             );
             return page.with(
                 View::column()
@@ -1063,11 +1113,10 @@ impl ShellApp {
         let accent = self.accent();
         let tint = self.accent_tint();
         for (id, kind, name, meta) in rows {
-            let launch = self.button_with_icon(
+            let launch = self.icon_button_primary(
                 t!("launch").into_owned(),
                 IconName::Play,
                 Command::Launch(id),
-                true,
             );
             let menu = self.icon_button(
                 t!("more_actions").into_owned(),
@@ -1099,17 +1148,15 @@ impl ShellApp {
                 .with(menu);
             page = page.with(row);
             if self.pending_delete == Some(id) {
-                let cancel = self.button_with_icon(
+                let cancel = self.icon_button(
                     t!("cancel").into_owned(),
                     IconName::Close,
                     Command::CancelDelete,
-                    false,
                 );
-                let confirm = self.button_with_icon(
+                let confirm = self.icon_button_primary(
                     t!("delete_confirm").into_owned(),
                     IconName::Delete,
                     Command::ConfirmDelete(id),
-                    true,
                 );
                 page = page.with(
                     View::row()
@@ -1125,29 +1172,22 @@ impl ShellApp {
                         .with(confirm),
                 );
             } else if self.row_menu == Some(id) {
-                let edit = self.button_with_icon(
-                    t!("edit").into_owned(),
-                    IconName::Edit,
-                    Command::Edit(id),
-                    false,
-                );
-                let folder = self.button_with_icon(
+                let edit =
+                    self.icon_button(t!("edit").into_owned(), IconName::Edit, Command::Edit(id));
+                let folder = self.icon_button(
                     t!("open_folder").into_owned(),
                     IconName::FolderOpen,
                     Command::OpenFolder(id),
-                    false,
                 );
-                let duplicate = self.button_with_icon(
+                let duplicate = self.icon_button(
                     t!("duplicate").into_owned(),
                     IconName::Copy,
                     Command::Duplicate(id),
-                    false,
                 );
-                let delete = self.button_with_icon(
+                let delete = self.icon_button(
                     t!("delete").into_owned(),
                     IconName::Delete,
                     Command::Delete(id),
-                    false,
                 );
                 page = page.with(
                     View::row()

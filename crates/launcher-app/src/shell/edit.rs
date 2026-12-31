@@ -14,6 +14,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
+use contixion::icons::IconName;
 use contixion::platform::{ClipboardBackend, SystemClipboard};
 use contixion::widget::{Pool, WidgetId, Widgets};
 use contixion::widgets::view::{View, hard_lines};
@@ -1448,11 +1449,8 @@ fn wrapped_buttons(buttons: Vec<(String, View)>, width: f32) -> Vec<View> {
     let mut row = View::row().gap(8.0).align_center();
     let mut used = 0.0_f32;
     for (label, button) in buttons {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "button label lengths are far below f32 exact integers"
-        )]
-        let estimate = label.chars().count() as f32 * 8.0 + 40.0;
+        // 全角ラベルは1文字で約15px。8px/文字では行が溢れて重なる。
+        let estimate = super::text_width_estimate(&label, 14.0) + 48.0;
         if used > 0.0 && used + estimate > width {
             rows.push(row);
             row = View::row().gap(8.0).align_center();
@@ -1478,7 +1476,11 @@ impl ShellApp {
             self.edit.browse_limit = PAGE_SIZE;
         }
         let Some(instance) = self.edit.id.and_then(|id| self.instance(id).cloned()) else {
-            let back = self.button(t!("back").into_owned(), Command::Back, false);
+            let back = self.icon_button(
+                t!("back").into_owned(),
+                IconName::ChevronLeft,
+                Command::Back,
+            );
             let page = View::column()
                 .width(width)
                 .stretch()
@@ -1492,7 +1494,11 @@ impl ShellApp {
                     palette.sub,
                 )));
         };
-        let back = self.button(t!("back").into_owned(), Command::Back, false);
+        let back = self.icon_button(
+            t!("back").into_owned(),
+            IconName::ChevronLeft,
+            Command::Back,
+        );
         let title = format!(
             "{} ({})",
             instance.config.name,
@@ -1569,10 +1575,10 @@ impl ShellApp {
                 .message
                 .clone()
                 .unwrap_or_else(|| t!("deprecated_warning").into_owned());
-            let remove = self.button(
+            let remove = self.icon_button(
                 t!("delete").into_owned(),
+                IconName::Delete,
                 Command::EditRemoveDeprecated(plugin.id.clone()),
-                false,
             );
             rows.push(
                 View::row()
@@ -1594,7 +1600,11 @@ impl ShellApp {
                     .with(remove),
             );
         }
-        let close = self.button(t!("close").into_owned(), Command::EditCloseDeprecated, true);
+        let close = self.icon_button_primary(
+            t!("close").into_owned(),
+            IconName::Close,
+            Command::EditCloseDeprecated,
+        );
         let suppress = self.button(
             t!("deprecated_dialog_suppress").into_owned(),
             Command::EditSuppressDeprecated,
@@ -1634,15 +1644,15 @@ impl ShellApp {
             }
             rows.push(block);
         }
-        let confirm = self.button(
+        let confirm = self.icon_button_primary(
             t!("update_now").into_owned(),
+            IconName::Download,
             Command::EditConfirmUpdateAll,
-            true,
         );
-        let cancel = self.button(
+        let cancel = self.icon_button(
             t!("cancel").into_owned(),
+            IconName::Close,
             Command::EditCancelUpdateAll,
-            false,
         );
         rows.push(
             View::row()
@@ -1669,12 +1679,16 @@ impl ShellApp {
         if let Some(notice) = &notice {
             rows.extend(self.markdown_views(notice, width));
         }
-        let confirm = self.button(
+        let confirm = self.icon_button_primary(
             t!("continue").into_owned(),
+            IconName::ChevronRight,
             Command::EditConfirmPending,
-            true,
         );
-        let cancel = self.button(t!("cancel").into_owned(), Command::EditCancelPending, false);
+        let cancel = self.icon_button(
+            t!("cancel").into_owned(),
+            IconName::Close,
+            Command::EditCancelPending,
+        );
         rows.push(
             View::row()
                 .gap(8.0)
@@ -1711,10 +1725,10 @@ impl ShellApp {
             config.group.as_deref().unwrap_or(&t!("ungrouped"))
         ));
         lines.push(format!("{}: {}", t!("plugins"), config.plugins.len()));
-        let update = self.button(
+        let update = self.icon_button_primary(
             t!("update_all").into_owned(),
+            IconName::Download,
             Command::EditRequestUpdateAll,
-            true,
         );
         let mut page = View::column().gap(10.0);
         for line in lines {
@@ -1725,16 +1739,20 @@ impl ShellApp {
 
     fn plugins_view(&mut self, instance: &Instance, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
-        let scan = self.button(t!("scan_manual").into_owned(), Command::EditScan, false);
-        let export = self.button(
-            t!("export_config").into_owned(),
-            Command::EditExportConfig,
-            false,
+        let scan = self.icon_button(
+            t!("scan_manual").into_owned(),
+            IconName::Search,
+            Command::EditScan,
         );
-        let import = self.button(
+        let export = self.icon_button(
+            t!("export_config").into_owned(),
+            IconName::Export,
+            Command::EditExportConfig,
+        );
+        let import = self.icon_button(
             t!("import_config").into_owned(),
+            IconName::Import,
             Command::EditImportConfig,
-            false,
         );
         let mut page = View::column().gap(12.0).with(
             View::row()
@@ -1765,22 +1783,22 @@ impl ShellApp {
                 record.files.len()
             );
             let pause = if record.paused {
-                self.button(
+                self.icon_button(
                     t!("resume_update").into_owned(),
+                    IconName::Play,
                     Command::EditTogglePause(record.id.clone(), false),
-                    false,
                 )
             } else {
-                self.button(
+                self.icon_button(
                     t!("pause_update").into_owned(),
+                    IconName::Pause,
                     Command::EditTogglePause(record.id.clone(), true),
-                    false,
                 )
             };
-            let remove = self.button(
+            let remove = self.icon_button(
                 t!("delete").into_owned(),
+                IconName::Delete,
                 Command::EditRemove(record.id.clone()),
-                false,
             );
             page = page.with(
                 View::row()
@@ -1819,8 +1837,11 @@ impl ShellApp {
             }
             Catalog::Failed(reason) => {
                 let reason = reason.clone();
-                let reload =
-                    self.button(t!("reload").into_owned(), Command::EditReloadCatalog, false);
+                let reload = self.icon_button(
+                    t!("reload").into_owned(),
+                    IconName::Refresh,
+                    Command::EditReloadCatalog,
+                );
                 return View::column()
                     .gap(8.0)
                     .with(body_text(
@@ -1842,10 +1863,10 @@ impl ShellApp {
             )
             .width((width - 140.0).max(160.0))
             .height(36.0);
-        let refresh = self.button(
+        let refresh = self.icon_button(
             t!("refresh").into_owned(),
+            IconName::Refresh,
             Command::EditReloadCatalog,
-            false,
         );
         let mut page = View::column().gap(12.0).with(
             View::row()
@@ -1900,12 +1921,24 @@ impl ShellApp {
             page = page.with(self.package_row(instance, package, width));
         }
         if limit < total {
-            let more = self.button(
-                format!("{} ({limit} / {total})", t!("show_more")),
+            let more = self.icon_button(
+                t!("show_more").into_owned(),
+                IconName::ChevronDown,
                 Command::EditShowMore,
-                false,
             );
-            page = page.with(View::row().pad(0.0, 12.0, 0.0, 0.0).with(more));
+            page = page.with(
+                View::row()
+                    .pad(0.0, 12.0, 0.0, 0.0)
+                    .gap(8.0)
+                    .align_center()
+                    .with(more)
+                    .with(View::text(
+                        format!("{limit} / {total}"),
+                        13.0,
+                        400.0,
+                        palette.sub,
+                    )),
+            );
         }
         page
     }
@@ -2025,23 +2058,24 @@ impl ShellApp {
 
     fn package_action(&mut self, package: &Package, status: Status) -> View {
         match (&package.source, status) {
-            (PackageSource::Web(_), _) => self.button(
+            (PackageSource::Web(_), _) => self.icon_button_primary(
                 t!("open_in_browser").into_owned(),
+                IconName::OpenIn,
                 Command::EditOpen(package.id.clone()),
-                true,
             ),
-            (_, Status::NotInstalled) => self.button(
+            (_, Status::NotInstalled) => self.icon_button_primary(
                 t!("install").into_owned(),
+                IconName::Download,
                 Command::EditInstall(package.id.clone()),
-                true,
             ),
-            (_, Status::UpdateAvailable) => self.button(
+            (_, Status::UpdateAvailable) => self.icon_button_primary(
                 t!("update").into_owned(),
+                IconName::Download,
                 Command::EditInstall(package.id.clone()),
-                true,
             ),
-            (_, Status::Installed) => self.button_disabled(
+            (_, Status::Installed) => self.icon_button_disabled(
                 t!("installed").into_owned(),
+                IconName::Checkmark,
                 Command::EditDetails(Some(package.id.clone())),
                 false,
                 true,
@@ -2088,10 +2122,10 @@ impl ShellApp {
         if !platform.is_empty() {
             info = info.with(body_text(platform, 11.0, 400.0, palette.sub, width - 300.0));
         }
-        let details = self.button(
+        let details = self.icon_button(
             t!("details").into_owned(),
+            IconName::InfoCircle,
             Command::EditDetails(Some(package.id.clone())),
-            false,
         );
         let action = self.package_action(package, status);
         View::row()
@@ -2121,10 +2155,10 @@ impl ShellApp {
                 items.push((record.id.clone(), pkg.name.clone(), commons_id.clone()));
             }
         }
-        let guide = self.button(
+        let guide = self.icon_button(
             t!("commons_guide").into_owned(),
+            IconName::HelpCircle,
             Command::EditOpenCommonsGuide,
-            false,
         );
         if items.is_empty() {
             return View::column()
@@ -2138,20 +2172,20 @@ impl ShellApp {
                     width,
                 ));
         }
-        let copy_all = self.button(
+        let copy_all = self.icon_button_primary(
             t!("commons_copy_all").into_owned(),
+            IconName::Copy,
             Command::EditCopySelectedCommons,
-            true,
         );
-        let select_all = self.button(
+        let select_all = self.icon_button(
             t!("select_all").into_owned(),
+            IconName::SelectAllItems,
             Command::EditCommonsSelectAll,
-            false,
         );
-        let deselect_all = self.button(
+        let deselect_all = self.icon_button(
             t!("deselect_all").into_owned(),
+            IconName::SelectNone,
             Command::EditCommonsDeselectAll,
-            false,
         );
         let mut page = View::column().gap(12.0).with(
             View::row()
@@ -2175,15 +2209,15 @@ impl ShellApp {
                 .view(self.theme, self.scale)
                 .height(36.0)
                 .target(WidgetId::new(Slot::EditCommons, Some(index)).tag());
-            let copy = self.button(
+            let copy = self.icon_button(
                 t!("copy").into_owned(),
+                IconName::Copy,
                 Command::EditCopyCommons(commons_id.clone()),
-                false,
             );
-            let open = self.button(
+            let open = self.icon_button(
                 t!("open").into_owned(),
+                IconName::OpenIn,
                 Command::EditOpenCommons(commons_id.clone()),
-                false,
             );
             page = page.with(
                 View::row()
@@ -2220,15 +2254,15 @@ impl ShellApp {
 
     fn json_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
-        let sample = self.button(
+        let sample = self.icon_button(
             t!("insert_sample_json").into_owned(),
+            IconName::Code,
             Command::EditLoadSampleJson,
-            false,
         );
-        let submit = self.button(
+        let submit = self.icon_button_primary(
             t!("register_manifest").into_owned(),
+            IconName::Add,
             Command::EditRegisterJson,
-            true,
         );
         let lines = if self.editing.lines().is_empty() {
             hard_lines(&self.edit.json.input.text)
@@ -2300,8 +2334,9 @@ impl ShellApp {
             )
             .width(360.0_f32.min(width))
             .height(36.0);
-        let save = self.button_disabled(
+        let save = self.icon_button_disabled(
             t!("save").into_owned(),
+            IconName::SaveFloppy,
             Command::EditSaveSettings,
             true,
             !self.edit.can_save(),
@@ -2370,10 +2405,10 @@ impl ShellApp {
     fn detail_view(&mut self, instance: &Instance, package: &Package, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let status = status_of(instance, package);
-        let back = self.button(
+        let back = self.icon_button(
             t!("back_to_list").into_owned(),
+            IconName::ChevronLeft,
             Command::EditDetails(None),
-            false,
         );
         let action = self.package_action(package, status);
         let mut header = View::row()
@@ -2401,10 +2436,10 @@ impl ShellApp {
             )
             .with(action);
         if let Some(commons_id) = &package.niconi_commons_id {
-            let copy = self.button(
+            let copy = self.icon_button(
                 format!("{} {commons_id}", t!("copy")),
+                IconName::Copy,
                 Command::EditCopyCommons(commons_id.clone()),
-                false,
             );
             header = header.with(copy);
         }
@@ -2553,7 +2588,11 @@ impl ShellApp {
     fn license_view(&mut self, width: f32) -> Option<View> {
         let body = self.edit.license.clone()?;
         let palette = self.theme.palette(self.scale);
-        let close = self.button(t!("close").into_owned(), Command::EditLicense(None), false);
+        let close = self.icon_button(
+            t!("close").into_owned(),
+            IconName::Close,
+            Command::EditLicense(None),
+        );
         let mut section = View::column()
             .stretch()
             .gap(8.0)
@@ -2586,12 +2625,22 @@ impl ShellApp {
         let len = package.screenshots.len();
         let idx = self.edit.active_screenshot_idx.min(len - 1);
         let url = package.screenshots.get(idx).cloned().unwrap_or_default();
-        let prev = self.button(t!("prev").into_owned(), Command::EditPrevShot, false);
-        let next = self.button(t!("next").into_owned(), Command::EditNextShot, false);
-        let preview = self.button(
+        let prev = self.icon_button(
+            t!("prev").into_owned(),
+            IconName::ChevronLeft,
+            Command::EditPrevShot,
+        );
+        let next = self.icon_button(
+            t!("next").into_owned(),
+            IconName::ChevronRight,
+            Command::EditNextShot,
+        );
+        let preview = self.icon_button_disabled(
             t!("preview").into_owned(),
+            IconName::Preview,
             Command::EditTogglePreview,
             self.edit.preview_open,
+            false,
         );
         let mut page = View::column().gap(8.0).with(
             View::row()
