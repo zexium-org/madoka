@@ -218,3 +218,5 @@ self_update_disabled_macos: "The launcher does not update itself on macOS. The r
 min_os_unsupported: "This app requires macOS %{required} or later."
 gatekeeper_hint: "Launch failed. If Gatekeeper blocked the app, allow it in System Settings > Privacy & Security."
 coming_soon: "Coming soon"
+show_more: "Show more"
+preview: "Preview"
