@@ -1,5 +1,4 @@
-//! 新規作成画面 (段2スライスB)。iced 版 `screen/new_instance.rs` + `app.rs`
-//! `update_new` の同操作を contixion 殻へ移したもの。`ops` は無変更。
+//! 新規作成画面。
 //!
 //! 導線: 入口は SideNav「新規作成」と一覧の「追加」の2つだが、どちらも
 //! この画面への遷移のみで、作成・取り込みの実行経路は画面下部の主操作
@@ -18,7 +17,7 @@ use super::{Command, Event, Screen, ShellApp, Slot};
 use crate::ops::{ConfigEntry, CreateRequest, ImportRequest, RestoreReport};
 use crate::strings;
 
-/// iced 版 `new_instance::KINDS` と同じ並び。
+/// 種別の並び。
 const KINDS: [Kind; 8] = [
     Kind::Ymm4,
     Kind::Aviutl,
@@ -91,7 +90,7 @@ impl NewInstanceState {
             group: TextFieldState::new("")
                 .with_label(t!("group").into_owned())
                 .with_placeholder(t!("group_hint").into_owned()),
-            // iced 版の既定: AppImage 有効・推奨プラグイン有効。
+            // 既定: AppImage 有効・推奨プラグイン有効。
             app_image: CheckboxState::new("AppImage").with_selected(true),
             recommended: CheckboxState::new(t!("recommended_plugins").into_owned())
                 .with_selected(true),
@@ -166,7 +165,7 @@ impl NewInstanceState {
         }
     }
 
-    /// 導入可能な版へ絞り直し、各先頭を選択する (iced 版 `refilter`)。
+    /// 導入可能な版へ絞り直し、各先頭を選択する。
     fn refilter(&mut self, services: &crate::ops::Services) {
         let selection = AppSelection {
             host: services.host,
@@ -268,7 +267,7 @@ impl ShellApp {
     }
 
     pub(super) fn versions_loaded(&mut self, kind: Kind, result: Result<Versions, String>) {
-        // 取得中に種別が変わっていたら古い結果を捨てる (iced 版と同じ)。
+        // 取得中に種別が変わっていたら古い結果を捨てる。
         if kind != self.new_instance.kind {
             return;
         }
@@ -391,8 +390,7 @@ impl ShellApp {
     }
 
     pub(super) fn config_restored(&mut self, report: RestoreReport) {
-        // iced 版 `ConfigRestored` と同じ文面。ブラウザ取得が要る分は
-        // unavailable に入る (contixion 版にブラウザ導線はまだ無い)。
+        // ブラウザ取得が要る分は unavailable に入る (ブラウザ導線はまだ無い)。
         let mut lines = vec![
             t!(
                 "config_restored",

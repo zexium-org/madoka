@@ -15,11 +15,10 @@ use crate::i18n::Locale;
 use crate::ops::Services;
 use crate::strings;
 
-/// 既定のテーマ色。iced 版 `theme_palette::DEFAULT_THEME_HEX` と同値
-/// (あちらは bin 側モジュールで lib から参照できない)。
+/// 既定のテーマ色。
 pub(super) const DEFAULT_THEME_HEX: &str = "#1558B0";
 
-/// テーマ色プリセット `(ラベルキー, hex)`。iced 版 `theme_palette::PRESETS` と同値。
+/// テーマ色プリセット `(ラベルキー, hex)`。
 pub(super) const THEME_PRESETS: &[(&str, &str)] = &[
     ("theme_color_trust_blue", "#1558B0"),
     ("theme_color_indigo", "#3F51B5"),
@@ -114,7 +113,7 @@ impl SettingsState {
     }
 }
 
-/// `#RRGGBB` を読む。iced 版 `theme_palette::parse_hex_color` と同じ受理範囲。
+/// `#RRGGBB` を読む。`#` は省略可。
 pub(super) fn parse_hex_color(text: &str) -> Option<[u8; 3]> {
     let hex = text.trim().strip_prefix('#').unwrap_or_else(|| text.trim());
     if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -163,7 +162,7 @@ impl ShellApp {
                 palette.sub,
             )));
         }
-        // 新しいものを上に (iced 版と同じ)。
+        // 新しいものを上に。
         for task in tasks.iter().rev() {
             let mut block = View::column()
                 .pad(24.0, 12.0, 24.0, 12.0)

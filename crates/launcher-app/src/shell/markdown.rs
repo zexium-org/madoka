@@ -1,5 +1,4 @@
-//! Markdown の装飾描画 (段3スライスB)。iced 版 `screen/markdown.rs` の
-//! 装飾を contixion `View` で再現する。
+//! Markdown の装飾描画。contixion `View` で描く。
 //!
 //! 方式: `pulldown-cmark` でブロック列 (`Block`) へパースし、行内は
 //! スタイル付きラン (`Run`) の列として保持する。contixion の

@@ -1,5 +1,4 @@
-//! 編集画面 (段2スライスC)。iced 版 `screen/edit.rs` + `app.rs` `update_edit`
-//! ほかの同操作を contixion 殻へ移したもの。`ops` と iced 版は無変更。
+//! 編集画面。
 //!
 //! 導線: 入口は一覧行の「編集」だけ。戻るは画面上部の1つだけ (詳細から
 //! 一覧へ戻る操作は詳細内の1つ)。確認カード (導入・更新・非推奨) は
@@ -441,7 +440,6 @@ fn truncated(summary: &str) -> String {
 }
 
 /// changelog の `installed` より新しい版の節だけ。版の節が無ければ全体。
-/// iced 版 `screen/changelog.rs` `range_text` と同じ判定。
 fn changelog_range(changelog: &str, installed: &str) -> String {
     let mut starts: Vec<(usize, String)> = Vec::new();
     let mut offset = 0;
