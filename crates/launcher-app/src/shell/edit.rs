@@ -1481,6 +1481,7 @@ impl ShellApp {
             let back = self.button(t!("back").into_owned(), Command::Back, false);
             let page = View::column()
                 .width(width)
+                .stretch()
                 .with(self.header(t!("edit").into_owned(), vec![back]));
             return self
                 .with_notice(page)
@@ -1499,6 +1500,7 @@ impl ShellApp {
         );
         let mut page = View::column()
             .width(width)
+            .stretch()
             .with(self.header(title, vec![back]));
         page = self.with_notice(page);
         let content_w = (width - TAB_W - 48.0).max(200.0);
@@ -1540,13 +1542,14 @@ impl ShellApp {
                 .pad(24.0, 8.0, 24.0, 16.0)
                 .gap(24.0)
                 .with(tabs)
-                .with(content.width(content_w)),
+                .with(content.width(content_w).stretch()),
         )
     }
 
     fn dialog_section(&self, title: String, rows: Vec<View>, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let mut section = View::column()
+            .stretch()
             .pad(24.0, 12.0, 24.0, 12.0)
             .gap(8.0)
             .border_bottom(1.0, palette.card_border)
@@ -2552,6 +2555,7 @@ impl ShellApp {
         let palette = self.theme.palette(self.scale);
         let close = self.button(t!("close").into_owned(), Command::EditLicense(None), false);
         let mut section = View::column()
+            .stretch()
             .gap(8.0)
             .pad(0.0, 8.0, 0.0, 8.0)
             .border_bottom(1.0, palette.card_border)

@@ -889,7 +889,8 @@ impl ShellApp {
         } else {
             ButtonVariant::Secondary
         };
-        button.options.style = if primary || label_hidden {
+        // Secondary + Fill は暗色でも白面になる。塗るのは主操作だけ。
+        button.options.style = if primary {
             ButtonTreatment::Fill
         } else {
             ButtonTreatment::Outline
@@ -997,7 +998,7 @@ impl ShellApp {
             Command::NewInstance,
             true,
         );
-        let mut page = View::column().width(width).with(self.header_icon(
+        let mut page = View::column().width(width).stretch().with(self.header_icon(
             t!("tab_instances").into_owned(),
             IconName::Apps,
             vec![add],
@@ -1160,7 +1161,7 @@ impl ShellApp {
             }
             page = page.with(
                 View::row()
-                    .pad(24.0, 0.0, 24.0, 0.0)
+                    .margin(24.0, 0.0, 24.0, 0.0)
                     .height(1.0)
                     .fill(palette.card_border),
             );

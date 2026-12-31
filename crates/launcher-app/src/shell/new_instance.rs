@@ -30,7 +30,6 @@ const KINDS: [Kind; 8] = [
     Kind::Svvm,
 ];
 
-const CONTENT_W: f32 = 620.0;
 const VERSION_W: f32 = 140.0;
 const PER_ROW: usize = 4;
 
@@ -418,14 +417,15 @@ impl ShellApp {
     pub(super) fn new_instance_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let host = self.services.host;
-        let mut page = View::column().width(width).with(self.header_icon(
+        let mut page = View::column().width(width).stretch().with(self.header_icon(
             t!("tab_new").into_owned(),
             IconName::Add,
             Vec::new(),
         ));
         page = self.with_notice(page);
         let mut body = View::column()
-            .width(width.min(CONTENT_W))
+            .width(width)
+            .stretch()
             .pad(24.0, 8.0, 24.0, 16.0);
 
         // 種別カード。利用できない種別は理由を添えて無効表示する。
