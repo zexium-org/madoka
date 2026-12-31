@@ -29,6 +29,7 @@ pub const fn kind_label(kind: Kind) -> &'static str {
         Kind::Macutl => "MacUtl",
         Kind::Zerium => "Zerium",
         Kind::Svvm => "SVVM",
+        Kind::Beutl => "Beutl",
     }
 }
 

@@ -1,4 +1,5 @@
 mod archive;
+mod beutl_package;
 mod bundle;
 mod catalog;
 mod config;

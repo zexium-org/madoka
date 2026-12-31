@@ -1462,3 +1462,149 @@ async fn svvm_remove_keeps_shared_dir_when_an_instance_fails_to_load() {
         .unwrap();
     assert!(reloaded.config.plugins.is_empty());
 }
+
+fn beutl_package(id: &str, version: &str) -> Package {
+    let url = Url::parse(&format!("https://beutl.beditor.net/ja/store/{id}")).unwrap();
+    Package::simple(
+        id,
+        id,
+        url.clone(),
+        PackageSource::Beutl {
+            version: version.to_owned(),
+            url,
+            hash: None,
+            target: Some("2.0.0-preview.25".to_owned()),
+            paid: false,
+            size: None,
+        },
+    )
+}
+
+fn nupkg_bytes(id: &str, version: &str, tags: &str, entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let nuspec = format!(
+        "<package><metadata><id>{id}</id><version>{version}</version><tags>{tags}</tags>\
+         <dependencies><group targetFramework=\"net11.0\">\
+         <dependency id=\"Beutl.Api\" version=\"2.0.0-preview.25\" />\
+         </group></dependencies></metadata></package>"
+    );
+    let nuspec_name = format!("{id}.nuspec");
+    let mut all: Vec<(&str, &[u8])> = vec![(&nuspec_name, nuspec.as_bytes())];
+    all.extend_from_slice(entries);
+    zip_bytes(&all)
+}
+
+#[tokio::test]
+async fn beutl_template_installs_pauses_resumes_and_removes_in_home() {
+    let f = fixture_on(Kind::Beutl, Host::Linux);
+    let package = beutl_package("Beutl.Captions.Basic", "1.0.1");
+    let bytes = nupkg_bytes(
+        "Beutl.Captions.Basic",
+        "1.0.1",
+        "beutl-template caption",
+        &[("templates/basic.json", b"{}")],
+    );
+    f.installer.fetcher().set(bytes.clone());
+    let record = f
+        .installer
+        .install_package(
+            f.instance.config.id,
+            &package,
+            "1.0.1",
+            &artifact("beutl.captions.basic.1.0.1.nupkg", &bytes),
+            &NoProgress,
+        )
+        .await
+        .unwrap();
+    let home = f.instance.beutl_home();
+    assert!(
+        home.join("packages/Beutl.Captions.Basic.1.0.1/templates/basic.json")
+            .is_file()
+    );
+    assert!(
+        home.join("packages/Beutl.Captions.Basic.1.0.1/Beutl.Captions.Basic.1.0.1.nupkg")
+            .is_file()
+    );
+    assert!(
+        home.join("packageSource/Beutl.Captions.Basic.1.0.1.nupkg")
+            .is_file()
+    );
+    assert_eq!(
+        fs::read(home.join("templates/Beutl.Captions.Basic/basic.json")).unwrap(),
+        b"{}"
+    );
+    assert!(
+        home.join("templates/Beutl.Captions.Basic/.beutl-package-owner")
+            .is_file()
+    );
+    let registry = fs::read_to_string(home.join("installedPackages.json")).unwrap();
+    assert!(registry.contains("\"Name\": \"Beutl.Captions.Basic\""));
+    assert!(registry.contains("\"Version\": \"1.0.1\""));
+    assert!(
+        record
+            .files
+            .iter()
+            .all(|file| file.starts_with("beutl-home/"))
+    );
+    assert!(
+        f.installer
+            .beutl_package_present(f.instance.config.id, "Beutl.Captions.Basic")
+    );
+
+    f.installer
+        .set_beutl_paused(f.instance.config.id, "Beutl.Captions.Basic", true)
+        .unwrap();
+    assert!(!home.join("templates/Beutl.Captions.Basic").exists());
+    assert!(
+        home.join(".madoka-paused/templates/Beutl.Captions.Basic/basic.json")
+            .is_file()
+    );
+    let registry = fs::read_to_string(home.join("installedPackages.json")).unwrap();
+    assert!(!registry.contains("Beutl.Captions.Basic"));
+
+    f.installer
+        .set_beutl_paused(f.instance.config.id, "Beutl.Captions.Basic", false)
+        .unwrap();
+    assert!(
+        home.join("templates/Beutl.Captions.Basic/basic.json")
+            .is_file()
+    );
+    let registry = fs::read_to_string(home.join("installedPackages.json")).unwrap();
+    assert!(registry.contains("Beutl.Captions.Basic"));
+
+    f.installer
+        .remove_package(f.instance.config.id, "Beutl.Captions.Basic")
+        .unwrap();
+    assert!(!home.join("packages/Beutl.Captions.Basic.1.0.1").exists());
+    assert!(!home.join("templates/Beutl.Captions.Basic").exists());
+    assert!(reload(&f).config.plugins.is_empty());
+}
+
+#[tokio::test]
+async fn beutl_package_with_mismatched_nuspec_is_rejected() {
+    let f = fixture_on(Kind::Beutl, Host::Linux);
+    let package = beutl_package("Beutl.Extensions.FocusLines", "0.1.12");
+    let bytes = nupkg_bytes(
+        "Beutl.Extensions.Other",
+        "0.1.12",
+        "",
+        &[("lib/net11.0/Other.dll", b"dll")],
+    );
+    f.installer.fetcher().set(bytes.clone());
+    let result = f
+        .installer
+        .install_package(
+            f.instance.config.id,
+            &package,
+            "0.1.12",
+            &artifact("beutl.extensions.focuslines.0.1.12.nupkg", &bytes),
+            &NoProgress,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::InvalidPackage(_))));
+    assert!(
+        !f.instance
+            .beutl_home()
+            .join("packages/Beutl.Extensions.FocusLines.0.1.12")
+            .exists()
+    );
+}

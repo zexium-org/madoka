@@ -6,7 +6,7 @@ use url::Url;
 use crate::Error;
 
 /// Hosts that `https` downloads may use.
-pub const ALLOWED_HOSTS: [&str; 12] = [
+pub const ALLOWED_HOSTS: [&str; 15] = [
     "github.com",
     "api.github.com",
     "codeberg.org",
@@ -19,6 +19,9 @@ pub const ALLOWED_HOSTS: [&str; 12] = [
     "rigaya3458.github.io",
     "booth.pm",
     "raw.githubusercontent.com",
+    "beutl.beditor.net",
+    "nuget.beditor.net",
+    "api.nuget.org",
 ];
 
 /// Hosts that `http` downloads may use. The installer requires a hash for such a download.

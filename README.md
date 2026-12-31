@@ -2,7 +2,7 @@
 
 # Madoka Launcher とは
 
-ゆっくりMovieMaker 4（YMM4） / AviUtl（ExEdit0 / ExEdit2） / NeoUtl / Freya NLE / MacUtl / Zerium / SVVM 専用の、バージョン・プラグイン・インスタンス管理アプリです。
+ゆっくりMovieMaker 4（YMM4） / AviUtl（ExEdit0 / ExEdit2） / NeoUtl / Freya NLE / MacUtl / Zerium / SVVM / Beutl 専用の、バージョン・プラグイン・インスタンス管理アプリです。
 
 動画編集ソフト本体及び拡張プラグインのダウンロードと整理を簡単に行えます。
 
@@ -15,19 +15,21 @@ Madoka Launcher は完全無料・自由・オープンソースです。広告�
 
 # 対応ソフト
 
-| | YMM4 | YMM4 Lite | ExEdit0 | ExEdit2 | NeoUtl | Freya NLE | MacUtl | Zerium | SVVM |
+| | YMM4 | YMM4 Lite | ExEdit0 | ExEdit2 | NeoUtl | Freya NLE | MacUtl | Zerium | SVVM | Beutl |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **バージョン管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
-| **インスタンス管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
-| **プラグイン管理** | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[apm-data](https://github.com/team-apm/apm-data) 参照） | ✅️（[aviutl2-catalog-data](https://github.com/Neosku/aviutl2-catalog-data) 参照） | ❌️ | ❌️ | ❌️ | ❌️ | ✅️（[SVVM catalog-v2](https://raw.githubusercontent.com/code-onigiri/SVVM/main/plugins/catalog-v2.json) 参照） |
+| **バージョン管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
+| **インスタンス管理** | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ | ✅️ |
+| **プラグイン管理** | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[饅頭遣いのおもちゃ箱](https://manjubox.net/ymm4/)参照） | ✅️（[apm-data](https://github.com/team-apm/apm-data) 参照） | ✅️（[aviutl2-catalog-data](https://github.com/Neosku/aviutl2-catalog-data) 参照） | ❌️ | ❌️ | ❌️ | ❌️ | ✅️（[SVVM catalog-v2](https://raw.githubusercontent.com/code-onigiri/SVVM/main/plugins/catalog-v2.json) 参照） | ✅️（[Beutl ストア](https://beutl.beditor.net/ja/store)参照。有料パッケージはブラウザでの購入が必要） |
 
 # ダウンロード・インストール
 
 [zexium.org](https://zexium.org/madoka) から Madoka Launcher を入手できます。
 
-Windows、Linux 及び macOS に対応しています。macOS では Freya NLE、MacUtl（Apple Silicon 限定）、Zerium（Apple Silicon 限定）を管理できます。
+Windows、Linux 及び macOS に対応しています。macOS では Freya NLE、MacUtl（Apple Silicon 限定）、Zerium（Apple Silicon 限定）、Beutl を管理できます。
 
 Linux の Zerium は AppImage 内蔵の自動更新が有効なため、起動後に記録上の版より新しくなる場合があります。
+
+Beutl はインスタンスごとに `BEUTL_HOME` を分離します。Windows 版は公式インストーラをサイレント実行するため、レジストリのアンインストール項目と `.bep` 関連付けが書き込まれます。
 
 # ビルド
 

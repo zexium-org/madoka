@@ -84,6 +84,10 @@ pub enum Error {
     },
     #[error("the app requires macOS {required} or later")]
     MinOsUnsupported { required: String },
+    #[error("invalid package: {0}")]
+    InvalidPackage(String),
+    #[error("installer {path} failed: {message}")]
+    InstallerFailed { path: PathBuf, message: String },
 }
 
 impl Error {

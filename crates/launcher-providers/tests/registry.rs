@@ -13,12 +13,16 @@ impl Http for NoHttp {
     }
 }
 
-const ALL_KINDS: [Kind; 5] = [
+const ALL_KINDS: [Kind; 9] = [
     Kind::Aviutl,
     Kind::Aviutl2,
     Kind::Ymm4,
     Kind::Neoutl,
     Kind::Freya,
+    Kind::Macutl,
+    Kind::Zerium,
+    Kind::Svvm,
+    Kind::Beutl,
 ];
 
 #[test]

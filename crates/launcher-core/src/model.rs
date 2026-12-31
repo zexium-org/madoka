@@ -44,6 +44,7 @@ pub enum Kind {
     Macutl,
     Zerium,
     Svvm,
+    Beutl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -180,6 +181,8 @@ pub struct Instance {
 impl Instance {
     pub const CONFIG_FILE: &'static str = "instance.toml";
     pub const APP_DIR: &'static str = "app";
+    /// Per-instance `BEUTL_HOME`: settings, extensions and FFmpeg of a Beutl instance.
+    pub const BEUTL_HOME_DIR: &'static str = "beutl-home";
 
     #[must_use]
     pub fn config_path(&self) -> PathBuf {
@@ -189,6 +192,11 @@ impl Instance {
     #[must_use]
     pub fn app_dir(&self) -> PathBuf {
         self.dir.join(Self::APP_DIR)
+    }
+
+    #[must_use]
+    pub fn beutl_home(&self) -> PathBuf {
+        self.dir.join(Self::BEUTL_HOME_DIR)
     }
 
     #[must_use]

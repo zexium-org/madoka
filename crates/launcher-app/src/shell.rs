@@ -64,6 +64,7 @@ pub(super) const fn kind_icon(kind: Kind) -> IconName {
         Kind::Macutl => IconName::App,
         Kind::Zerium => IconName::Layers,
         Kind::Svvm => IconName::Plugin,
+        Kind::Beutl => IconName::Filmstrip,
     }
 }
 

@@ -13,8 +13,9 @@ use launcher_core::{
     AppSelection, Arch, Bundle, Edition, Host, InstallPlan, Kind, Package, PackageSource,
 };
 use launcher_providers::{
-    FreyaProvider, Http, HttpError, MacutlProvider, NeoutlProvider, Provider, ProviderError,
-    SvvmProvider, Ymm4Provider, ZeriumProvider, parse_svvm_catalog, parse_ymm4_catalog,
+    BeutlProvider, FreyaProvider, Http, HttpError, MacutlProvider, NeoutlProvider, Provider,
+    ProviderError, SvvmProvider, Ymm4Provider, ZeriumProvider, parse_beutl_catalog,
+    parse_svvm_catalog, parse_ymm4_catalog,
 };
 use serde_json::{Value, json};
 use url::Url;
@@ -932,4 +933,189 @@ async fn svvm_package_plan_downloads_the_svvmp_with_hash() {
 
 fn plan_is_verified(artifacts: &[launcher_core::Artifact]) -> bool {
     artifacts.iter().all(|artifact| artifact.hash.is_some())
+}
+
+const BEUTL_RELEASES_URL: &str = "https://api.github.com/repos/b-editor/beutl/releases?per_page=30";
+
+fn beutl(releases: Vec<Value>) -> BeutlProvider<FixtureHttp> {
+    BeutlProvider::new(FixtureHttp::new(vec![(
+        BEUTL_RELEASES_URL,
+        releases_body(releases),
+    )]))
+}
+
+#[tokio::test]
+async fn beutl_selects_the_asset_of_each_host_and_marks_previews() {
+    let provider = beutl(vec![
+        release(
+            "v2.0.0-preview.25",
+            vec![
+                asset("beutl-standalone-setup.exe"),
+                asset("beutl-standalone-arm64-setup.exe"),
+                asset("Beutl.osx_arm64.app.zip"),
+                asset("Beutl.osx_x64.app.zip"),
+                asset("Beutl-linux-x64-standalone-2.0.0-preview.25.zip"),
+                asset("Beutl-linux-arm64-standalone-2.0.0-preview.25.zip"),
+                asset("beutl_2.0.0-1_amd64.deb"),
+                asset("Beutl-2.0.0-preview.25.flatpak"),
+            ],
+        ),
+        release("v1.1.0", vec![asset("beutl-standalone-setup.exe")]),
+        release("model-v1", vec![asset("model.onnx")]),
+    ]);
+    let versions = provider.app_versions().await.unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].version, "v2.0.0-preview.25");
+    assert!(versions[0].prerelease);
+    for (selection, expected) in [
+        (WINDOWS, "beutl-standalone-setup.exe"),
+        (LINUX, "Beutl-linux-x64-standalone-2.0.0-preview.25.zip"),
+        (MACOS_ARM64, "Beutl.osx_arm64.app.zip"),
+        (MACOS_X86_64, "Beutl.osx_x64.app.zip"),
+    ] {
+        let artifacts = provider.plan_install_app(&versions[0], selection).unwrap();
+        assert_eq!(names(&artifacts), [expected]);
+    }
+}
+
+#[test]
+fn beutl_catalog_reads_store_release_file_and_dependencies() {
+    let sha = "ef".repeat(32);
+    let discover = r#"[{
+        "id":"0e665f73-5e8d-4ce2-b344-fca68765c580",
+        "name":"Beutl.Extensions.FocusLines",
+        "displayName":"集中線",
+        "shortDescription":"効果線",
+        "tags":["effect","集中線"],
+        "logoUrl":"https://beutl.beditor.net/api/contents/logo",
+        "paid":false,
+        "owner":{"id":"o","name":"b-editor","displayName":"b-editor"}
+    },{
+        "id":"0999cd90-5959-43e3-b524-2157727b787b",
+        "name":"Beutl.Captions.Basic",
+        "displayName":"基本テロップ",
+        "shortDescription":"字幕",
+        "tags":["beutl-template","字幕"],
+        "paid":true,
+        "owner":{"id":"o","name":"b-editor","displayName":"b-editor"}
+    }]"#;
+    let releases = HashMap::from([
+        (
+            "Beutl.Extensions.FocusLines".to_owned(),
+            br#"[{"id":"r1","version":"0.1.11","targetVersion":"2.0.0-preview.24","fileId":"f1"},
+                 {"id":"r2","version":"0.1.12","targetVersion":"2.0.0-preview.25","fileId":"f2"}]"#
+                .to_vec(),
+        ),
+        (
+            "Beutl.Captions.Basic".to_owned(),
+            br#"[{"id":"r3","version":"1.0.1","targetVersion":"2.0.0-preview.17","fileId":"f3"}]"#
+                .to_vec(),
+        ),
+    ]);
+    let files = HashMap::from([
+        (
+            "Beutl.Extensions.FocusLines".to_owned(),
+            format!(
+                r#"{{"id":"f2","downloadUrl":"https://beutl.beditor.net/api/contents/f2","size":275526,"sha256":"{sha}"}}"#
+            )
+            .into_bytes(),
+        ),
+        (
+            "Beutl.Captions.Basic".to_owned(),
+            br#"{"id":"f3","downloadUrl":"https://beutl.beditor.net/api/contents/f3","size":102705,"sha256":null}"#
+                .to_vec(),
+        ),
+    ]);
+    let registration = |id: &str, version: &str, deps: &str| {
+        format!(
+            r#"{{"items":[{{"items":[{{"packageContent":"https://nuget.beditor.net/v3/package/x/{version}/x.nupkg",
+              "catalogEntry":{{"id":"{id}","version":"{version}","listed":true,
+              "published":"2026-12-30T15:15:59.503Z","licenseUrl":"https://licenses.nuget.org/MIT",
+              "dependencyGroups":[{{"targetFramework":"net11.0","dependencies":{deps}}}]}}}}]}}]}}"#
+        )
+        .into_bytes()
+    };
+    let registrations = HashMap::from([
+        (
+            "Beutl.Extensions.FocusLines".to_owned(),
+            registration(
+                "Beutl.Extensions.FocusLines",
+                "0.1.12",
+                r#"[{"id":"Beutl.Api","range":"2.0.0-preview.25"},
+                    {"id":"Beutl.Extensions.SlideShapes","range":"0.1.0"}]"#,
+            ),
+        ),
+        (
+            "Beutl.Captions.Basic".to_owned(),
+            registration("Beutl.Captions.Basic", "1.0.1", "[]"),
+        ),
+    ]);
+    let packages =
+        parse_beutl_catalog(discover.as_bytes(), &releases, &files, &registrations).unwrap();
+    assert_eq!(packages.len(), 2);
+    assert_eq!(packages[0].name, "集中線");
+    assert_eq!(packages[0].categories, ["extension"]);
+    assert_eq!(packages[0].latest_version(), Some("0.1.12"));
+    assert_eq!(packages[0].dependencies, ["Beutl.Extensions.SlideShapes"]);
+    assert_eq!(packages[0].updated.as_deref(), Some("2026-12-30"));
+    let PackageSource::Beutl {
+        hash,
+        target,
+        paid,
+        size,
+        ..
+    } = &packages[0].source
+    else {
+        panic!("expected beutl source");
+    };
+    assert!(hash.is_some());
+    assert_eq!(target.as_deref(), Some("2.0.0-preview.25"));
+    assert!(!paid);
+    assert_eq!(*size, Some(275526));
+    assert_eq!(packages[1].categories, ["template"]);
+    assert!(packages[1].notice.is_some());
+}
+
+#[tokio::test]
+async fn beutl_paid_package_opens_in_browser_and_free_downloads() {
+    let provider = BeutlProvider::new(FixtureHttp::new(Vec::<(String, Reply)>::new()));
+    let url = Url::parse("https://beutl.beditor.net/ja/store/Beutl.Captions.Basic").unwrap();
+    let paid = Package::simple(
+        "Beutl.Captions.Basic",
+        "基本テロップ",
+        url.clone(),
+        PackageSource::Beutl {
+            version: "1.0.1".to_owned(),
+            url: url.clone(),
+            hash: None,
+            target: None,
+            paid: true,
+            size: None,
+        },
+    );
+    assert!(matches!(
+        provider.plan_install_package(&paid).await.unwrap(),
+        InstallPlan::OpenInBrowser(_)
+    ));
+    let free = Package::simple(
+        "Beutl.Extensions.FocusLines",
+        "集中線",
+        url.clone(),
+        PackageSource::Beutl {
+            version: "0.1.12".to_owned(),
+            url,
+            hash: None,
+            target: None,
+            paid: false,
+            size: Some(275526),
+        },
+    );
+    let InstallPlan::Download(artifacts) = provider.plan_install_package(&free).await.unwrap()
+    else {
+        panic!("expected download");
+    };
+    assert_eq!(
+        names(&artifacts),
+        ["beutl.extensions.focuslines.0.1.12.nupkg"]
+    );
 }

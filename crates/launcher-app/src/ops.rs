@@ -701,7 +701,11 @@ impl Services {
             PackageSource::Recipe(recipe) if is_zip(&dest) => Some(recipe.clone()),
             _ => None,
         };
-        if recipe.is_none() && !is_plugin_archive(&dest) {
+        let beutl_package = matches!(package.source, PackageSource::Beutl { .. })
+            && dest
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("nupkg"));
+        if recipe.is_none() && !is_plugin_archive(&dest) && !beutl_package {
             return Err(OpError::Unsupported(dest.display().to_string()));
         }
         let _guard = self.locks.lock(id).await;
@@ -794,7 +798,16 @@ impl Services {
     ) -> Result<(), OpError> {
         let _guard = self.locks.lock(id).await;
         let store = self.store.clone();
-        blocking(move || store.set_plugin_paused(id, &plugin_id, paused).map(|_| ())).await
+        let installer = Arc::clone(&self.installer);
+        blocking(move || {
+            // Beutl has no enable toggle: pausing moves the package out of
+            // its registry and payload directories.
+            if store.load(id)?.config.kind == Kind::Beutl {
+                installer.set_beutl_paused(id, &plugin_id, paused)?;
+            }
+            store.set_plugin_paused(id, &plugin_id, paused).map(|_| ())
+        })
+        .await
     }
 
     /// Downloads the screenshot at `url`. The GitHub token goes to `api.github.com` only.
@@ -1153,7 +1166,11 @@ impl Services {
                 .map(|record| record.version.as_str());
             // SVVM plugins live in a shared directory outside the instance:
             // a matching record alone does not prove the plugin is there.
-            let present = kind != Kind::Svvm || self.installer.svvm_plugin_present(&dependency.id);
+            let present = match kind {
+                Kind::Svvm => self.installer.svvm_plugin_present(&dependency.id),
+                Kind::Beutl => self.installer.beutl_package_present(id, &dependency.id),
+                _ => true,
+            };
             if present && current.is_some() && current == dependency.latest_version() {
                 continue;
             }
@@ -1403,6 +1420,37 @@ impl Services {
                 return;
             }
         };
+        if kind == Kind::Beutl {
+            let installer = Arc::clone(&self.installer);
+            let store = self.store.clone();
+            let found = blocking(move || {
+                let mut found = Vec::new();
+                for (package_id, version) in installer.beutl_installed_packages(id)? {
+                    let Some(package) = packages.iter().find(|package| package.id == package_id)
+                    else {
+                        continue;
+                    };
+                    let record = PluginRecord {
+                        id: package.id.clone(),
+                        version,
+                        source: package.source.label(),
+                        files: Vec::new(),
+                        paused: false,
+                        uninstall_steps: Vec::new(),
+                    };
+                    if store.add_or_update_plugin(id, record).is_ok() {
+                        found.push(package.name.clone());
+                    }
+                }
+                Ok::<Vec<String>, Error>(found)
+            })
+            .await;
+            match found {
+                Ok(found) => info!(%id, count = found.len(), "beutl packages registered"),
+                Err(error) => warn!(%id, %error, "beutl package scan failed"),
+            }
+            return;
+        }
         if kind == Kind::Svvm {
             let installer = Arc::clone(&self.installer);
             let store = self.store.clone();
@@ -1472,17 +1520,24 @@ fn log_outcome<T>(task: &str, result: &Result<T, OpError>) {
     }
 }
 
-/// The newest stable version of `list` that `accepts`, unless `installed` is that version or newer.
+/// The newest version of `list` that `accepts`, unless `installed` is that version or newer.
+/// Pre-releases count only while a pre-release is installed, so a kind that ships
+/// pre-releases only (Beutl 2.0) still gets update notices.
 /// `list` holds the newest version first.
 fn newer_than(
     list: &[AppVersion],
     installed: Option<&str>,
     accepts: impl Fn(&AppVersion) -> bool,
 ) -> Option<AppVersion> {
+    let installed_prerelease = installed.is_some_and(|installed| {
+        list.iter()
+            .find(|version| version.version == installed)
+            .map_or_else(|| installed.contains('-'), |version| version.prerelease)
+    });
     let (candidate, newest) = list
         .iter()
         .enumerate()
-        .find(|(_, version)| !version.prerelease && accepts(version))?;
+        .find(|(_, version)| (!version.prerelease || installed_prerelease) && accepts(version))?;
     let current = installed
         .and_then(|installed| list.iter().position(|version| version.version == installed));
     current
@@ -1745,5 +1800,33 @@ mod tests {
             report.unavailable,
             vec!["definitely.not.in.catalog".to_owned()]
         );
+    }
+
+    #[test]
+    fn prerelease_updates_count_only_from_a_prerelease() {
+        let version = |name: &str, prerelease: bool| AppVersion {
+            version: name.to_owned(),
+            prerelease,
+            published_at: None,
+            artifacts: Vec::new(),
+            checks: Vec::new(),
+        };
+        let list = vec![
+            version("v2.0.0-preview.26", true),
+            version("v2.0.0-preview.25", true),
+            version("v1.1.0", false),
+        ];
+        let accepts = |_: &AppVersion| true;
+        // A pre-release install sees the newer pre-release.
+        assert_eq!(
+            newer_than(&list, Some("v2.0.0-preview.25"), accepts)
+                .unwrap()
+                .version,
+            "v2.0.0-preview.26"
+        );
+        // The newest pre-release has no update.
+        assert!(newer_than(&list, Some("v2.0.0-preview.26"), accepts).is_none());
+        // A stable install is not offered a pre-release.
+        assert!(newer_than(&list, Some("v1.1.0"), accepts).is_none());
     }
 }
