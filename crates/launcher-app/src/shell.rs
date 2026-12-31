@@ -21,15 +21,15 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use contixion::editing::Editing;
 use contixion::host::{MenuLayers, Ui};
-use contixion::platform::{Window, WindowConfig};
+use contixion::platform::{Waker, Window, WindowConfig};
 use contixion::shell::{Chrome, Parts, Shell, run};
 use contixion::text::FontSystem;
 use contixion::tokens::{Scale, Theme};
 use contixion::widget::{PointerEvent, Pool, ScrollHost, WidgetId, Widgets};
 use contixion::widgets::view::View;
 use contixion::widgets::{
-    ButtonSize, ButtonState, ButtonTreatment, ButtonVariant, ScrollAxes, ScrollViewState,
-    SidenavItem, SidenavState,
+    ButtonSize, ButtonState, ButtonTreatment, ButtonVariant, DropzoneState, ScrollAxes,
+    ScrollViewState, SidenavItem, SidenavState,
 };
 use launcher_core::{Host, Instance, InstanceId, Package, SortOrder};
 use rust_i18n::t;
@@ -40,6 +40,7 @@ use crate::ops::{AppUpdates, Browsed, Loaded, RestoreReport, Services, installed
 use crate::strings;
 
 mod edit;
+mod markdown;
 mod new_instance;
 mod screens;
 
@@ -247,6 +248,10 @@ pub struct ShellApp {
     shot_url: Option<String>,
     settings: SettingsState,
     new_instance: NewInstanceState,
+    /// OS ファイルの落下を受けるだけの欄。表示はしないが、slot が無いと
+    /// 殻が受理先を見つけられず `accept_files` に空が渡る。
+    dropzone: DropzoneState,
+    waker: Waker,
     events: Receiver<Event>,
     sender: Sender<Event>,
     pending: usize,
@@ -274,6 +279,7 @@ contixion::widget_slots!(ShellApp, ui, pub enum Slot {
     EditJson => edit.json [Text, Ime],
     EditName => edit.name [Text, Ime],
     EditGroup => edit.group [Text, Ime],
+    Dropzone => dropzone,
     Scroll => scroll,
 }
 menus {
@@ -285,13 +291,32 @@ scrolls [
 
 impl ShellApp {
     #[must_use]
-    pub fn new(fonts: FontSystem, services: Services) -> Self {
+    pub fn new(fonts: FontSystem, services: Services, waker: Waker) -> Self {
         strings::set_locale(services.locale());
-        // iced 版は未指定を Dark とする。段1の Light 既定から旧挙動へ寄せる。
-        let theme = match services.theme_name() {
-            Some("light") => Theme::Light,
-            _ => Theme::Dark,
+        // iced 版は "Light"/"Dark"、旧 contixion 版は小文字を保存していた。
+        // どちらで書かれていても読めるよう大小を無視する。未指定は Dark
+        // (iced 版の既定)。
+        let theme = if services
+            .theme_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("light"))
+        {
+            Theme::Light
+        } else {
+            Theme::Dark
         };
+        contixion::tokens::set_accent_seed(screens::accent_seed(services.theme_color()));
+        // idle 時も deeplink の poll が進むよう、iced 版の 250ms subscription
+        // 相当で定期的に起こす。`Waker::wake` は失敗を返さないため、
+        // スレッドはプロセス終了まで生きる。
+        {
+            let waker = waker.clone();
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    waker.wake();
+                }
+            });
+        }
         let hide_deprecated_notice = services.hides_deprecated_notice();
         let settings = SettingsState::new(&services, theme == Theme::Dark);
         let new_instance = NewInstanceState::new(services.host);
@@ -322,6 +347,8 @@ impl ShellApp {
             shot_url: None,
             settings,
             new_instance,
+            dropzone: DropzoneState::default(),
+            waker,
             events,
             sender,
             pending: 0,
@@ -343,6 +370,7 @@ impl ShellApp {
     {
         self.pending += 1;
         let sender = self.sender.clone();
+        let waker = self.waker.clone();
         let services = self.services.clone();
         std::thread::spawn(move || {
             let event = match tokio::runtime::Builder::new_current_thread()
@@ -353,6 +381,7 @@ impl ShellApp {
                 Err(error) => Event::Saved(Err(error.to_string())),
             };
             let _ = sender.send(event);
+            waker.wake();
         });
     }
 
@@ -484,8 +513,7 @@ impl ShellApp {
             .as_deref()
             .unwrap_or(screens::DEFAULT_THEME_HEX)
             .to_owned();
-        // contixion の Theme は Light/Dark のみで種色を受けないため、
-        // ここでは保存だけを行い、即時反映は未移植とする。
+        contixion::tokens::set_accent_seed(screens::accent_seed(stored.as_deref()));
         self.save(move |services| services.save_theme_color(stored));
     }
 
@@ -654,7 +682,8 @@ impl ShellApp {
             Slot::DarkMode => {
                 let dark = self.settings.dark.is_selected;
                 self.theme = if dark { Theme::Dark } else { Theme::Light };
-                let name = if dark { "dark" } else { "light" }.to_owned();
+                // 保存形式は iced 版の "Light"/"Dark" に統一する。
+                let name = if dark { "Dark" } else { "Light" }.to_owned();
                 self.save(move |services| services.save_theme(name));
             }
             Slot::Portable => {
@@ -1023,14 +1052,17 @@ impl Shell for ShellApp {
 /// # Errors
 /// フォント初期化またはウィンドウ実行に失敗した場合。
 pub fn run_shell(services: Services) -> Result<(), Box<dyn std::error::Error>> {
-    let fonts = FontSystem::system()?;
+    // 保存済みフォントを起動時に適用する。見つからない・読めない場合は
+    // システム既定へ戻す。
+    let fonts =
+        FontSystem::with_default_family(services.font_name()).or_else(|_| FontSystem::system())?;
     run(
         WindowConfig {
             title: strings::APP_TITLE.to_owned(),
             size: [1100, 720],
             position: None,
         },
-        move |_| ShellApp::new(fonts, services),
+        move |waker| ShellApp::new(fonts, services, waker),
     )?;
     Ok(())
 }

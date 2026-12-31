@@ -8,9 +8,8 @@
 //! commons ID の表示だけ)。カタログ再読込は検索欄の横の1つだけ
 //! (読込失敗時はその代わりに同じ位置へ出す)。
 //!
-//! 簡略化: Markdown は段落・見出し・リスト・表・引用/アラート・
-//! コードブロックを平文で描き、強調・斜体・打ち消し・インラインコードの
-//! 装飾は落とす。リンクは段落の後ろのボタン列にする。画像は alt 文だけ。
+//! Markdown は `super::markdown` が装飾付きで描く (リンクは色付けに加え
+//! ブロックの後ろのボタン列、画像は alt 文だけ)。
 //! 一覧は仮想スクロールでなく先頭から一定件数ずつ「さらに表示」で増やす。
 
 use std::collections::{BTreeSet, HashMap};
@@ -27,9 +26,6 @@ use launcher_core::{
     sort_packages, today,
 };
 use launcher_providers::{has_catalog, parse_aviutl2_manifest};
-use pulldown_cmark::{
-    BlockQuoteKind, Event as MdEvent, HeadingLevel, Options, Parser, Tag, TagEnd,
-};
 use rust_i18n::t;
 
 use super::{Command, Event, Screen, ShellApp, Slot};
@@ -2757,255 +2753,31 @@ impl ShellApp {
         views
     }
 
-    /// Markdown の簡略描画。装飾は落とし、リンクは段落の後ろのボタンにする。
+    /// Markdown の装飾描画。リンクは色付けに加えボタン列でも開ける。
     fn markdown_views(&mut self, markdown: &str, width: f32) -> Vec<View> {
         let palette = self.theme.palette(self.scale);
-        let options = Options::ENABLE_TABLES
-            | Options::ENABLE_STRIKETHROUGH
-            | Options::ENABLE_TASKLISTS
-            | Options::ENABLE_GFM;
-        let mut views: Vec<View> = Vec::new();
-        let mut text = String::new();
-        let mut links: Vec<(String, String)> = Vec::new();
-        let mut link: Option<(String, String)> = None;
-        let mut heading: Option<HeadingLevel> = None;
-        let mut lists: Vec<Option<u64>> = Vec::new();
-        let mut in_code = false;
-        let mut code = String::new();
-        let mut quote_kind: Option<BlockQuoteKind> = None;
-        let mut in_quote = false;
-        let mut quote = String::new();
-        let mut table_rows: Vec<Vec<String>> = Vec::new();
-        let mut table_row: Vec<String> = Vec::new();
-        let mut in_table = false;
-
-        // 段落・リスト項目などの溜まった本文を1ブロックとして出す。
-        macro_rules! flush {
-            () => {{
-                if !text.trim().is_empty() || !links.is_empty() {
-                    let body = text.trim().to_owned();
-                    if !body.is_empty() {
-                        views.push(body_text(body, 14.0, 400.0, palette.text, width));
-                    }
-                    if !links.is_empty() {
-                        let mut buttons: Vec<(String, View)> = Vec::new();
-                        for (label, url) in std::mem::take(&mut links) {
-                            let shown = if label.trim().is_empty() {
-                                url.clone()
-                            } else {
-                                label
-                            };
-                            let button =
-                                self.button(shown.clone(), Command::EditOpenLink(url), false);
-                            buttons.push((shown, button));
-                        }
-                        views.extend(wrapped_buttons(buttons, width));
-                    }
-                }
-                text.clear();
-            }};
-        }
-
-        for event in Parser::new_ext(markdown, options) {
-            match event {
-                MdEvent::Start(Tag::Heading { level, .. }) => {
-                    flush!();
-                    heading = Some(level);
-                }
-                MdEvent::End(TagEnd::Heading(_)) => {
-                    let size = match heading.take() {
-                        Some(HeadingLevel::H1) => 22.0,
-                        Some(HeadingLevel::H2) => 18.0,
-                        Some(HeadingLevel::H3) => 16.0,
-                        _ => 14.0,
+        let accent = contixion::widgets::LinkState::new("", "")
+            .with_variant(contixion::widgets::LinkVariant::Primary)
+            .text_color(self.theme, self.scale);
+        super::markdown::views(
+            markdown,
+            super::markdown::Colors { palette, accent },
+            width,
+            &mut |links| {
+                let mut buttons: Vec<(String, View)> = Vec::new();
+                for (label, url) in links {
+                    let shown = if label.trim().is_empty() {
+                        url.clone()
+                    } else {
+                        label
                     };
-                    let body = text.trim().to_owned();
-                    text.clear();
-                    links.clear();
-                    if !body.is_empty() {
-                        views.push(body_text(body, size, 700.0, palette.text, width));
-                    }
+                    let button = self.button(shown.clone(), Command::EditOpenLink(url), false);
+                    buttons.push((shown, button));
                 }
-                MdEvent::End(TagEnd::Paragraph) => {
-                    if in_quote {
-                        quote.push('\n');
-                    } else if lists.is_empty() && !in_table {
-                        flush!();
-                    } else {
-                        text.push('\n');
-                    }
-                }
-                MdEvent::Start(Tag::CodeBlock(_)) => {
-                    flush!();
-                    in_code = true;
-                    code.clear();
-                }
-                MdEvent::End(TagEnd::CodeBlock) => {
-                    in_code = false;
-                    for line in std::mem::take(&mut code).lines() {
-                        views.push(body_text(line.to_owned(), 12.0, 400.0, palette.sub, width));
-                    }
-                }
-                MdEvent::Start(Tag::BlockQuote(kind)) => {
-                    flush!();
-                    in_quote = true;
-                    quote_kind = kind;
-                    quote.clear();
-                }
-                MdEvent::End(TagEnd::BlockQuote(_)) => {
-                    in_quote = false;
-                    let body = std::mem::take(&mut quote);
-                    let (label, rest) = alert_of(quote_kind.take(), &body);
-                    if let Some(label) = label {
-                        views.push(body_text(label, 13.0, 700.0, palette.text, width));
-                    }
-                    let rest = rest.trim().to_owned();
-                    if !rest.is_empty() {
-                        views.push(body_text(rest, 13.0, 400.0, palette.sub, width));
-                    }
-                }
-                MdEvent::Start(Tag::List(start)) => {
-                    flush!();
-                    lists.push(start);
-                }
-                MdEvent::End(TagEnd::List(_)) => {
-                    flush!();
-                    lists.pop();
-                }
-                MdEvent::Start(Tag::Item) => flush!(),
-                MdEvent::End(TagEnd::Item) => {
-                    let body = text.trim().to_owned();
-                    text.clear();
-                    if !body.is_empty() || !links.is_empty() {
-                        let indent = "  ".repeat(lists.len().saturating_sub(1));
-                        let marker = match lists.last_mut() {
-                            Some(Some(number)) => {
-                                let marker = format!("{number}.");
-                                *number += 1;
-                                marker
-                            }
-                            _ => "•".to_owned(),
-                        };
-                        text = format!("{indent}{marker} {body}");
-                        flush!();
-                    }
-                }
-                MdEvent::TaskListMarker(checked) => {
-                    text.push_str(if checked { "☑ " } else { "☐ " });
-                }
-                MdEvent::Start(Tag::Table(_)) => {
-                    flush!();
-                    in_table = true;
-                    table_rows.clear();
-                    table_row.clear();
-                }
-                MdEvent::End(TagEnd::TableHead | TagEnd::TableRow) => {
-                    table_rows.push(std::mem::take(&mut table_row));
-                }
-                MdEvent::Start(Tag::TableRow) => table_row.clear(),
-                MdEvent::Start(Tag::TableCell) => text.clear(),
-                MdEvent::End(TagEnd::TableCell) => {
-                    table_row.push(text.trim().to_owned());
-                    text.clear();
-                    links.clear();
-                }
-                MdEvent::End(TagEnd::Table) => {
-                    in_table = false;
-                    for (index, cells) in std::mem::take(&mut table_rows).into_iter().enumerate() {
-                        let weight = if index == 0 { 700.0 } else { 400.0 };
-                        views.push(body_text(
-                            cells.join(" | "),
-                            13.0,
-                            weight,
-                            palette.text,
-                            width,
-                        ));
-                    }
-                }
-                MdEvent::Start(Tag::Link { dest_url, .. }) => {
-                    link = Some((String::new(), dest_url.to_string()));
-                }
-                MdEvent::End(TagEnd::Link) => {
-                    if let Some((label, url)) = link.take() {
-                        if in_quote {
-                            quote.push_str(&format!(" ({url})"));
-                        } else {
-                            links.push((label, url));
-                        }
-                    }
-                }
-                MdEvent::Start(Tag::Image { .. }) => {}
-                MdEvent::Text(content) | MdEvent::Code(content) => {
-                    if in_code {
-                        code.push_str(&content);
-                    } else if in_quote {
-                        quote.push_str(&content);
-                    } else {
-                        if let Some((label, _)) = &mut link {
-                            label.push_str(&content);
-                        }
-                        text.push_str(&content);
-                    }
-                }
-                MdEvent::SoftBreak | MdEvent::HardBreak => {
-                    if in_code {
-                        code.push('\n');
-                    } else if in_quote {
-                        quote.push('\n');
-                    } else {
-                        text.push('\n');
-                    }
-                }
-                MdEvent::Rule => {
-                    flush!();
-                    views.push(
-                        View::row()
-                            .height(1.0)
-                            .width(width)
-                            .fill(palette.card_border),
-                    );
-                }
-                _ => {}
-            }
-        }
-        flush!();
-        if views.is_empty() {
-            views.push(body_text(
-                t!("no_description").into_owned(),
-                13.0,
-                400.0,
-                palette.sub,
-                width,
-            ));
-        }
-        views
+                wrapped_buttons(buttons, width)
+            },
+        )
     }
-}
-
-/// GitHub アラートの名前と、マーカーを除いた本文。
-fn alert_of(kind: Option<BlockQuoteKind>, quote: &str) -> (Option<String>, &str) {
-    let trimmed = quote.trim();
-    let name = |key: &str| t!(key).into_owned();
-    match kind {
-        Some(BlockQuoteKind::Note) => return (Some(name("alert_note")), trimmed),
-        Some(BlockQuoteKind::Tip) => return (Some(name("alert_tip")), trimmed),
-        Some(BlockQuoteKind::Important) => return (Some(name("alert_important")), trimmed),
-        Some(BlockQuoteKind::Warning) => return (Some(name("alert_warning")), trimmed),
-        Some(BlockQuoteKind::Caution) => return (Some(name("alert_caution")), trimmed),
-        None => {}
-    }
-    for (marker, key) in [
-        ("[!NOTE]", "alert_note"),
-        ("[!TIP]", "alert_tip"),
-        ("[!IMPORTANT]", "alert_important"),
-        ("[!WARNING]", "alert_warning"),
-        ("[!CAUTION]", "alert_caution"),
-    ] {
-        if let Some(rest) = trimmed.strip_prefix(marker) {
-            return (Some(name(key)), rest);
-        }
-    }
-    (None, trimmed)
 }
 
 #[cfg(test)]
@@ -3020,17 +2792,6 @@ mod tests {
         assert!(!text.contains("- b"));
         assert!(changelog_range(log, "v1.0.0").contains("- b"));
         assert_eq!(changelog_range("fixed bugs", "1.0"), "fixed bugs");
-    }
-
-    #[test]
-    fn alert_comes_from_kind_or_marker() {
-        let (label, text) = alert_of(Some(BlockQuoteKind::Warning), " body \n");
-        assert!(label.is_some());
-        assert_eq!(text, "body");
-        let (label, text) = alert_of(None, "[!NOTE]\nbody");
-        assert!(label.is_some());
-        assert_eq!(text.trim(), "body");
-        assert!(alert_of(None, "just a quote").0.is_none());
     }
 
     #[test]

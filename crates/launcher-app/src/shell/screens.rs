@@ -132,6 +132,20 @@ pub(super) fn format_hex_color(rgb: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
 }
 
+/// 保存済みテーマ色を contixion の accent seed へ変換する。
+/// 未設定・既定色・読めない値は `None` (contixion 既定の accent)。
+pub(super) fn accent_seed(stored: Option<&str>) -> Option<[f32; 4]> {
+    let [red, green, blue] = parse_hex_color(stored?)?;
+    (format_hex_color([red, green, blue]) != DEFAULT_THEME_HEX).then(|| {
+        [
+            f32::from(red) / 255.0,
+            f32::from(green) / 255.0,
+            f32::from(blue) / 255.0,
+            1.0,
+        ]
+    })
+}
+
 impl ShellApp {
     pub(super) fn tasks_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
@@ -475,7 +489,7 @@ fn mib(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_hex_color, parse_hex_color};
+    use super::{accent_seed, format_hex_color, parse_hex_color};
 
     #[test]
     fn hex_color_round_trips() {
@@ -486,5 +500,18 @@ mod tests {
         assert_eq!(parse_hex_color("#1558B00"), None);
         assert_eq!(parse_hex_color("#GGGGGG"), None);
         assert_eq!(format_hex_color([0x15, 0x58, 0xB0]), "#1558B0");
+    }
+
+    #[test]
+    fn accent_seed_only_for_custom_color() {
+        assert_eq!(accent_seed(None), None);
+        assert_eq!(accent_seed(Some("#1558B0")), None);
+        assert_eq!(accent_seed(Some("#1558b0")), None);
+        assert_eq!(accent_seed(Some("1558B0")), None);
+        assert_eq!(accent_seed(Some("#GGGGGG")), None);
+        assert_eq!(
+            accent_seed(Some("#FF8000")),
+            Some([1.0, 128.0 / 255.0, 0.0, 1.0])
+        );
     }
 }
