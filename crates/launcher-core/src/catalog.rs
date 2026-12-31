@@ -341,6 +341,20 @@ pub enum PackageSource {
         url: Url,
         hash: Option<Hash>,
     },
+    /// `.nupkg` of the Beutl store. Installed below the instance Beutl home.
+    /// `target` is the Beutl version the release declares, when known.
+    /// `paid` packages need a Beutl account, so they open in the browser.
+    Beutl {
+        version: String,
+        url: Url,
+        hash: Option<Hash>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        paid: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<u64>,
+    },
 }
 
 impl PackageSource {
@@ -350,7 +364,7 @@ impl PackageSource {
             Self::GithubRepo { owner, repo } => format!("github:{owner}/{repo}"),
             Self::Web(url) => url.to_string(),
             Self::Recipe(recipe) => recipe.origin.label(),
-            Self::Svvm { url, .. } => url.to_string(),
+            Self::Svvm { url, .. } | Self::Beutl { url, .. } => url.to_string(),
         }
     }
 }
@@ -508,7 +522,9 @@ impl Package {
     pub fn latest_version(&self) -> Option<&str> {
         match &self.source {
             PackageSource::Recipe(recipe) => Some(&recipe.version),
-            PackageSource::Svvm { version, .. } => Some(version),
+            PackageSource::Svvm { version, .. } | PackageSource::Beutl { version, .. } => {
+                Some(version)
+            }
             PackageSource::GithubRepo { .. } => self.updated.as_deref(),
             PackageSource::Web(_) => None,
         }

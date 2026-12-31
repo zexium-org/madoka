@@ -1,8 +1,8 @@
 use launcher_core::{AppSelection, AppVersion, Artifact, InstallPlan, Kind, Package};
 
 use crate::{
-    Aviutl2Provider, AviutlProvider, FreyaProvider, Http, MacutlProvider, NeoutlProvider, Provider,
-    ProviderError, SvvmProvider, Versions, Ymm4Provider, ZeriumProvider,
+    Aviutl2Provider, AviutlProvider, BeutlProvider, FreyaProvider, Http, MacutlProvider,
+    NeoutlProvider, Provider, ProviderError, SvvmProvider, Versions, Ymm4Provider, ZeriumProvider,
 };
 
 /// Kinds for which `MadokaProvider::for_kind` returns a provider.
@@ -18,13 +18,17 @@ pub const fn has_provider(kind: Kind) -> bool {
             | Kind::Macutl
             | Kind::Zerium
             | Kind::Svvm
+            | Kind::Beutl
     )
 }
 
 /// Kinds whose `Provider::catalog` returns packages.
 #[must_use]
 pub const fn has_catalog(kind: Kind) -> bool {
-    matches!(kind, Kind::Aviutl | Kind::Aviutl2 | Kind::Ymm4 | Kind::Svvm)
+    matches!(
+        kind,
+        Kind::Aviutl | Kind::Aviutl2 | Kind::Ymm4 | Kind::Svvm | Kind::Beutl
+    )
 }
 
 /// Dispatches `Provider` calls by `Kind`. `Provider` is not object-safe.
@@ -37,6 +41,7 @@ pub enum MadokaProvider<H> {
     Macutl(MacutlProvider<H>),
     Zerium(ZeriumProvider<H>),
     Svvm(SvvmProvider<H>),
+    Beutl(BeutlProvider<H>),
 }
 
 impl<H: Http> MadokaProvider<H> {
@@ -54,6 +59,7 @@ impl<H: Http> MadokaProvider<H> {
             Kind::Macutl => Ok(Self::Macutl(MacutlProvider::new(http))),
             Kind::Zerium => Ok(Self::Zerium(ZeriumProvider::new(http))),
             Kind::Svvm => Ok(Self::Svvm(SvvmProvider::new(http))),
+            Kind::Beutl => Ok(Self::Beutl(BeutlProvider::new(http))),
         }
     }
 }
@@ -69,6 +75,7 @@ macro_rules! dispatch {
             Self::Macutl($provider) => $call,
             Self::Zerium($provider) => $call,
             Self::Svvm($provider) => $call,
+            Self::Beutl($provider) => $call,
         }
     };
 }

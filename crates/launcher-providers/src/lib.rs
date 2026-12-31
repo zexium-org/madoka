@@ -1,6 +1,8 @@
 pub mod au2pkg;
 mod aviutl;
 mod aviutl2;
+mod beutl;
+mod beutl_store;
 mod cache;
 mod dns;
 mod drive;
@@ -25,6 +27,8 @@ pub use aviutl2::{
     Aviutl2Provider, parse_aviutl2_app, parse_aviutl2_catalog, parse_aviutl2_history,
     parse_aviutl2_manifest,
 };
+pub use beutl::BeutlProvider;
+pub use beutl_store::parse_beutl_catalog;
 pub use cache::{CACHE_TTL, load_any, load_fresh, store as store_catalog};
 pub use dns::{ADGUARD_DNS, Dns};
 pub use error::ProviderError;

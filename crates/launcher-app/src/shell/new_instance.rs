@@ -19,7 +19,7 @@ use crate::ops::{ConfigEntry, CreateRequest, ImportRequest, RestoreReport};
 use crate::strings;
 
 /// 種別の並び。
-const KINDS: [Kind; 8] = [
+const KINDS: [Kind; 9] = [
     Kind::Ymm4,
     Kind::Aviutl,
     Kind::Aviutl2,
@@ -28,6 +28,7 @@ const KINDS: [Kind; 8] = [
     Kind::Macutl,
     Kind::Zerium,
     Kind::Svvm,
+    Kind::Beutl,
 ];
 
 const VERSION_W: f32 = 140.0;

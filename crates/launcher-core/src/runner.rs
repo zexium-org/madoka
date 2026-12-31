@@ -42,6 +42,7 @@ impl Kind {
             Self::Macutl => &["MacUtl"],
             Self::Zerium => &["zerium"],
             Self::Svvm => &["svvm"],
+            Self::Beutl => &["Beutl"],
         }
     }
 }
@@ -154,13 +155,21 @@ impl Launched {
         let log = instance.dir.join(LOG_FILE);
         let out = File::create(&log).map_err(|e| Error::io(&log, e))?;
         let err = out.try_clone().map_err(|e| Error::io(&log, e))?;
-        let child = Command::new(&exe)
+        let mut command = Command::new(&exe);
+        command
             .current_dir(exe.parent().unwrap_or(instance.dir.as_path()))
             .stdin(Stdio::null())
             .stdout(out)
-            .stderr(err)
-            .spawn()
-            .map_err(|e| Error::io(&exe, e))?;
+            .stderr(err);
+        if instance.config.kind == Kind::Beutl {
+            // Settings, extensions and FFmpeg stay inside the instance instead
+            // of the shared `~/.beutl`, so versions do not interfere.
+            let home = instance.beutl_home();
+            fs::create_dir_all(&home).map_err(|e| Error::io(&home, e))?;
+            ensure_beutl_settings(&home)?;
+            command.env("BEUTL_HOME", &home);
+        }
+        let child = command.spawn().map_err(|e| Error::io(&exe, e))?;
         info!(exe = %exe.display(), pid = child.id(), log = %log.display(), "process spawned");
         Ok(Self { child, exe, log })
     }
@@ -202,6 +211,21 @@ impl Launched {
             }
         }
     }
+}
+
+/// Seeds `config/settings.json` of a fresh Beutl home so that Beutl does not
+/// download app or extension updates by itself: the launcher records the
+/// versions, and a self-update would drift from the record. An existing
+/// settings file (either layout) is left untouched.
+fn ensure_beutl_settings(home: &Path) -> Result<(), Error> {
+    let config_dir = home.join("config");
+    let settings = config_dir.join("settings.json");
+    if settings.exists() || home.join("settings.json").exists() {
+        return Ok(());
+    }
+    fs::create_dir_all(&config_dir).map_err(|e| Error::io(&config_dir, e))?;
+    let body = "{\n  \"Update\": {\n    \"AutoDownload\": false,\n    \"ExtensionUpdates\": 0,\n    \"$type\": \"[Beutl.Configuration]:UpdateConfig\"\n  }\n}\n";
+    fs::write(&settings, body).map_err(|e| Error::io(&settings, e))
 }
 
 /// Adds the executable bits to a file that has none. The launcher has selected this file

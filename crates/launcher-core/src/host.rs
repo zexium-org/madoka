@@ -43,8 +43,14 @@ impl Kind {
     pub const fn supported_on(self, host: Host) -> bool {
         match host {
             Host::Windows => !matches!(self, Self::Macutl | Self::Svvm),
-            Host::Linux => matches!(self, Self::Neoutl | Self::Freya | Self::Zerium | Self::Svvm),
-            Host::MacOs => matches!(self, Self::Freya | Self::Macutl | Self::Zerium),
+            Host::Linux => matches!(
+                self,
+                Self::Neoutl | Self::Freya | Self::Zerium | Self::Svvm | Self::Beutl
+            ),
+            Host::MacOs => matches!(
+                self,
+                Self::Freya | Self::Macutl | Self::Zerium | Self::Beutl
+            ),
         }
     }
 }
@@ -68,6 +74,13 @@ mod tests {
         assert!(Kind::Svvm.supported_on(Host::Linux));
         assert!(!Kind::Svvm.supported_on(Host::Windows));
         assert!(!Kind::Svvm.supported_on(Host::MacOs));
+    }
+
+    #[test]
+    fn beutl_supports_every_host() {
+        for host in [Host::Windows, Host::Linux, Host::MacOs] {
+            assert!(Kind::Beutl.supported_on(host));
+        }
     }
 
     #[test]

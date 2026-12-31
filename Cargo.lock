@@ -2928,6 +2928,7 @@ dependencies = [
  "flate2",
  "plist",
  "serde",
+ "serde_json",
  "sevenz-rust2",
  "sha2",
  "sysinfo",
