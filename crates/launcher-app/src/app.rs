@@ -9,21 +9,22 @@ use iced_m3::theme::{ColorScheme, Mode, Theme};
 use iced_m3::widget::card;
 use iced_m3::widget::hybrid_icon::Icon;
 use iced_m3::widget::{self as m3, Badge, navrail};
+use launcher_app::tr as t;
 use launcher_core::{
     AppSelection, Arch, Host, InstallPlan, Instance, InstanceId, Kind, Package, TaskInfo,
 };
-use rust_i18n::t;
 use url::Url;
 
 use launcher_providers::Versions;
 use launcher_providers::au2pkg::is_au2pkg_filename;
 
-use crate::deeplink::{self, DeepLinkAction};
-use crate::ops::{AppUpdates, Browsed, ConfigEntry, Loaded, RestoreReport, Services};
 use crate::screen::edit::{self, Catalog, Pending, Tab};
 use crate::screen::new_instance::Submission;
 use crate::screen::{main_screen, new_instance, settings, tasks};
-use crate::{strings, style};
+use crate::style;
+use launcher_app::deeplink::{self, DeepLinkAction};
+use launcher_app::ops::{AppUpdates, Browsed, ConfigEntry, Loaded, RestoreReport, Services};
+use launcher_app::strings;
 
 const REDRAW_INTERVAL: Duration = Duration::from_millis(250);
 const ICON_INSTANCES: &str = "\u{e5c3}";
@@ -160,7 +161,7 @@ impl App {
         };
         let load = Task::batch([
             app.reload(),
-            Task::perform(crate::ops::installed_fonts(), |result| {
+            Task::perform(launcher_app::ops::installed_fonts(), |result| {
                 Message::FontsLoaded(result.map_err(|error| error.to_string()))
             }),
             app.check_update(false),

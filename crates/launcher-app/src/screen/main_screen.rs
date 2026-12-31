@@ -6,12 +6,12 @@ use iced::widget::{Space, column, mouse_area, row, scrollable, text};
 use iced::{Element, Length};
 use iced_m3::theme::{Accent, ColorScheme, Theme};
 use iced_m3::widget::{self as m3, Action, button, card};
+use launcher_app::tr as t;
 use launcher_core::{Instance, InstanceId, Kind, TaskInfo};
-use rust_i18n::t;
 
 use super::tasks::detail_label;
-use crate::strings;
 use crate::style;
+use launcher_app::strings;
 
 type Ui = Element<'static, Message>;
 

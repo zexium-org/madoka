@@ -3,8 +3,8 @@ use iced::widget::{column, row, scrollable, text};
 use iced::{Element, Length};
 use iced_m3::theme::{ColorScheme, Theme};
 use iced_m3::widget::{self, card, progress_bar};
+use launcher_app::tr as t;
 use launcher_core::{Progress, TaskInfo, TaskState};
-use rust_i18n::t;
 
 use crate::style::{self, Tone};
 

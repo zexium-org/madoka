@@ -192,7 +192,7 @@ impl Browsed {
 /// Returns the locale of `config.toml`.
 /// A missing or unsupported value is replaced by the OS locale and written back.
 fn stored_locale(config: &mut Config, root: &Path) -> Locale {
-    if let Some(locale) = config.locale.as_deref().and_then(Locale::from_str) {
+    if let Some(locale) = config.locale.as_deref().and_then(Locale::from_code) {
         return locale;
     }
     let locale = Locale::detect();

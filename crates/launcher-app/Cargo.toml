@@ -16,7 +16,12 @@ workspace = true
 name = "Madoka-Launcher"
 path = "src/main.rs"
 
+[[bin]]
+name = "Madoka-Launcher-Contixion"
+path = "src/shell_main.rs"
+
 [dependencies]
+contixion = { git = "https://github.com/zexium-org/contixion", features = ["gpu", "platform"] }
 iced = { version = "0.14", features = ["tokio", "image"] }
 iced_m3 = { git = "https://github.com/ColdMaterial/iced_md3", branch = "main", default-features = false, features = ["expressive-defaults"] }
 interprocess = "2"

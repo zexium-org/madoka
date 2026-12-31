@@ -6,12 +6,12 @@ use iced::{Background, Border, Color, Element, Length, Padding};
 use iced_m3::theme::{Accent, ColorScheme, Mode, Theme};
 use iced_m3::widget::text_input::TextInput;
 use iced_m3::widget::{self as m3, Action, button, card, switch};
-use rust_i18n::t;
+use launcher_app::tr as t;
 
-use crate::i18n::Locale;
-use crate::strings;
 use crate::style;
 use crate::theme_palette;
+use launcher_app::i18n::Locale;
+use launcher_app::strings;
 
 const INPUT_PADDING: f32 = 12.0;
 const ENTRY_PADDING: [f32; 2] = [8.0, 16.0];
