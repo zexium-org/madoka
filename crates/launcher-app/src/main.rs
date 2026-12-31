@@ -1,10 +1,5 @@
 mod app;
-mod deeplink;
-mod i18n;
-mod logging;
-mod ops;
 mod screen;
-mod strings;
 mod style;
 mod theme_palette;
 
@@ -12,11 +7,10 @@ use std::process::ExitCode;
 
 use app::App;
 use iced::window;
+use launcher_app::ops::Services;
+use launcher_app::{deeplink, logging, strings};
 use launcher_core::default_root;
-use ops::Services;
 use tracing::{error, info, warn};
-
-rust_i18n::i18n!("locales", fallback = "ja");
 
 const ICON_RGBA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba"));
 #[cfg(target_os = "linux")]

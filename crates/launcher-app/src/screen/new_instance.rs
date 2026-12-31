@@ -9,13 +9,13 @@ use iced_m3::theme::{Accent, ColorScheme, Theme};
 use iced_m3::widget::button_group::connected;
 use iced_m3::widget::text_input::TextInput;
 use iced_m3::widget::{self as m3, Action, button, card};
+use launcher_app::tr as t;
 use launcher_core::{AppVersion, Bundle, Edition, Host, Kind};
 use launcher_providers::{Versions, has_provider};
-use rust_i18n::t;
 
-use crate::ops::{CreateRequest, ImportRequest};
-use crate::strings;
 use crate::style::{self, Tone};
+use launcher_app::ops::{CreateRequest, ImportRequest};
+use launcher_app::strings;
 
 const KIND_LIST_WIDTH: f32 = 300.0;
 const VERSION_LIST_HEIGHT: f32 = 220.0;

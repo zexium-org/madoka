@@ -27,7 +27,7 @@ impl Locale {
     }
 
     /// Converts a locale string (as stored in `config.toml`) to a `Locale`.
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn from_code(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|locale| locale.as_str() == s)
     }
 
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn as_str_round_trips_through_from_str() {
         for locale in Locale::ALL {
-            assert_eq!(Locale::from_str(locale.as_str()), Some(locale));
+            assert_eq!(Locale::from_code(locale.as_str()), Some(locale));
         }
     }
 }

@@ -8,8 +8,8 @@ use iced::widget::{column, container, rich_text, row, text};
 use iced::{Element, Font, Length, Padding};
 use iced_m3::theme::{ColorScheme, Theme};
 use iced_m3::widget::{self as m3, card};
+use launcher_app::tr as t;
 use pulldown_cmark::{BlockQuoteKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use rust_i18n::t;
 
 use crate::style::{self, Tone};
 

@@ -7,15 +7,15 @@ use iced::{ContentFit, Element, Length, Padding, Task};
 use iced_m3::theme::{Accent, ColorScheme, Theme};
 use iced_m3::widget::text_input::TextInput;
 use iced_m3::widget::{self as m3, Action, button, card};
+use launcher_app::tr as t;
 use launcher_core::{
     InstallPlan, Instance, InstanceId, Kind, Package, PackageSource, SortOrder, sort_packages,
     today,
 };
 use launcher_providers::{has_catalog, parse_aviutl2_manifest};
-use rust_i18n::t;
 
-use crate::strings;
 use crate::style::{self, Tone};
+use launcher_app::strings;
 
 const TAB_LIST_WIDTH: f32 = 200.0;
 const ROW_HEIGHT: f32 = 78.0;
