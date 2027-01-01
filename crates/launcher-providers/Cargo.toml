@@ -29,5 +29,7 @@ tracing = "0.1"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dev-dependencies]
+launcher-core = { path = "../launcher-core" }
 tempfile = "3"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["rt", "macros"] }

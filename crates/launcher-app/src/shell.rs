@@ -35,7 +35,7 @@ use contixion::widgets::{
     ActionButtonSize, ActionButtonState, ButtonSize, ButtonState, ButtonTreatment, ButtonVariant,
     DropzoneState, ScrollAxes, ScrollViewState, SidenavItem, SidenavState,
 };
-use launcher_core::{Host, Instance, InstanceId, Kind, Package, SortOrder};
+use launcher_core::{Instance, InstanceId, Kind, Package, SortOrder};
 use rust_i18n::t;
 
 use crate::deeplink;
@@ -668,13 +668,6 @@ impl ShellApp {
         let UpdateState::Available(version) = &self.settings.update else {
             return;
         };
-        if Host::current() == Host::MacOs {
-            if let Ok(url) = url::Url::parse(strings::RELEASES_URL) {
-                let _ = launcher_core::open_url(&url, Host::MacOs);
-            }
-            self.notice = Some(t!("self_update_disabled_macos").into_owned());
-            return;
-        }
         let version = version.clone();
         let title = format!("{}: v{version}", t!("task_self_update"));
         let handle = self.services.board.add(title);

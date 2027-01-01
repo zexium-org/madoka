@@ -31,7 +31,7 @@ Madoka Launcher は完全無料・自由・オープンソースです。広告�
 | macOS | `-macos-apple-silicon.dmg` / `-macos-intel.dmg` | `-macos-arm64.zip` / `-macos-x86_64.zip` |
 | Linux | `-linux.AppImage` | `-linux-x86_64.tar.gz` |
 
-いずれも未署名のため、Windows SmartScreen / macOS Gatekeeper の警告が出る場合があります。AppImage はシステムライブラリを同梱しないため、ホストに `libwebkit2gtk-4.1` と `libgtk-3` が必要です。AppImage 内では自己更新は使えません。
+いずれも未署名のため、Windows SmartScreen / macOS Gatekeeper の警告が出る場合があります。AppImage はシステムライブラリを同梱しないため、ホストに `libwebkit2gtk-4.1` と `libgtk-3` が必要です。自己更新は、Windows / Linux ポータブルと Windows インストーラーでは実行ファイルを、AppImage では `.AppImage` ファイル自体を、macOS では `.app` バンドル全体を置き換えます。
 
 Windows、Linux 及び macOS に対応しています。macOS では Freya NLE、MacUtl（Apple Silicon 限定）、Zerium（Apple Silicon 限定）、Beutl を管理できます。
 

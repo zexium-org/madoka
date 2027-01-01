@@ -5,7 +5,9 @@
 #
 # The asset name must not contain the self-update target token
 # (`linux-x86_64`); `self_update` picks the first asset whose name contains
-# the target, so the portable tar.gz has to stay the only match.
+# the target, so the portable tar.gz has to stay the only match for a
+# portable install. An AppImage install selects this asset by the
+# `-linux.AppImage` identifier instead and replaces the `.AppImage` file.
 #
 # System libraries are not bundled: Madoka-Browser needs the host
 # libwebkit2gtk-4.1 and libgtk-3, and the launcher needs a Vulkan 1.4 driver.
