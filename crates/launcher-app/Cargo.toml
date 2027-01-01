@@ -17,15 +17,21 @@ name = "Madoka-Launcher"
 path = "src/main.rs"
 
 [dependencies]
-contixion = { git = "https://github.com/zexium-org/contixion", features = ["gpu", "platform"] }
+contixion = { git = "https://github.com/zexium-org/contixion", features = [
+    "gpu",
+    "platform",
+] }
 interprocess = "2"
 launcher-core = { path = "../launcher-core" }
 launcher-providers = { path = "../launcher-providers" }
 fontdb = "0.24"
-# スクリーンショットの復号。詳細画面が使う。
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
-# contixion-gpu が再公開する Texture の作成に要る型。contixion と同じ
-# git 指定にして、Cargo.lock の同一 ngpu へ統一し型を一致させる。
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "webp",
+    "bmp",
+] }
 ngpu = { git = "https://github.com/zexium-org/ngpu" }
 percent-encoding = "2"
 pulldown-cmark = "0.13"
