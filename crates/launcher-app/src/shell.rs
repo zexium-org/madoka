@@ -52,7 +52,7 @@ use edit::EditState;
 use new_instance::NewInstanceState;
 use screens::{SettingsState, UpdateState};
 
-const NAV_W: f32 = 208.0;
+const NAV_W: f32 = 64.0;
 const HEADER_H: f32 = 56.0;
 const ROW_H: f32 = 64.0;
 
@@ -362,7 +362,9 @@ impl ShellApp {
             editing: Editing::new(),
             services,
             screen: Screen::Main,
-            nav: SidenavState::new().with_selected_index(0),
+            nav: SidenavState::new()
+                .with_selected_index(0)
+                .with_icon_only(true),
             scroll: ScrollViewState::new(ScrollAxes::Vertical),
             buttons: Pool::new(),
             commands: Vec::new(),
@@ -465,16 +467,21 @@ impl ShellApp {
             .iter()
             .filter(|task| task.state.is_active())
             .count();
-        let tasks = if active > 0 {
-            format!("{} ({active})", t!("tab_tasks"))
-        } else {
-            t!("tab_tasks").into_owned()
-        };
+        // 通知はバッジで出す: 読込失敗は一覧、実行中はタスク、
+        // 本体更新は設定。ラベルはツールチップと読み上げ用。
+        let badge = |count: usize| (count > 0).then_some(count as u32);
+        let update = matches!(self.settings.update, UpdateState::Available(_));
         self.nav.items = vec![
-            SidenavItem::new(t!("tab_instances").into_owned(), "instances"),
-            SidenavItem::new(t!("tab_new").into_owned(), "new"),
-            SidenavItem::new(tasks, "tasks"),
-            SidenavItem::new(t!("tab_settings").into_owned(), "settings"),
+            SidenavItem::new(t!("tab_instances").into_owned(), "instances")
+                .with_icon(IconName::Apps)
+                .with_badge(badge(self.failures.len())),
+            SidenavItem::new(t!("tab_new").into_owned(), "new").with_icon(IconName::Add),
+            SidenavItem::new(t!("tab_tasks").into_owned(), "tasks")
+                .with_icon(IconName::ListBulleted)
+                .with_badge(badge(active)),
+            SidenavItem::new(t!("tab_settings").into_owned(), "settings")
+                .with_icon(IconName::Settings)
+                .with_badge(update.then_some(1)),
         ];
         self.nav.selected_index = Some(self.screen.nav_index());
     }
@@ -1270,7 +1277,7 @@ impl Shell for ShellApp {
         let nav = self
             .target_widget(Slot::Nav, self.nav.view(self.theme, self.scale))
             .size(NAV_W, lh)
-            .pad(12.0, 16.0, 12.0, 16.0)
+            .pad(8.0, 16.0, 8.0, 16.0)
             .fill(palette.bar_bg)
             .border(1.0, palette.card_border);
         Parts {
