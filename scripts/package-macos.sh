@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Builds `Madoka Launcher.app` from a release build and zips it for distribution.
-# Usage: bash scripts/package-macos.sh <profile dir, e.g. target/release> <version> <output zip>
+# With a fourth argument it also builds a dmg containing the app and an
+# /Applications symlink. The dmg asset name must not contain the self-update
+# target token (`macos-arm64` / `macos-x86_64`); `self_update` picks the
+# first asset whose name contains the target, so the zip has to stay the
+# only match.
+# Usage: bash scripts/package-macos.sh <profile dir, e.g. target/release> <version> <output zip> [output dmg]
 set -euo pipefail
 
 profile_dir=${1:?profile directory}
 version=${2:?version}
 archive=${3:?output zip}
+dmg=${4:-}
 app="Madoka Launcher.app"
 
 # The newest `icon.icns` that the build script of launcher-app wrote.
@@ -47,3 +53,13 @@ PLIST
 # Apple Silicon kills unsigned code. The ad-hoc identity needs no certificate.
 codesign --force --deep -s - "$app"
 ditto -c -k --keepParent "$app" "$archive"
+
+if [ -n "$dmg" ]; then
+  staging=$(mktemp -d)
+  trap 'rm -rf "$staging"' EXIT
+  cp -R "$app" "$staging/"
+  ln -s /Applications "$staging/Applications"
+  rm -f "$dmg"
+  hdiutil create -volname "Madoka Launcher" -srcfolder "$staging" \
+    -format UDZO -ov "$dmg"
+fi
