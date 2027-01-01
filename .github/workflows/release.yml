@@ -22,18 +22,22 @@ jobs:
             label: windows-x86_64
             suffix: .exe
             archive: zip
+            installer: windows-setup.exe
           - os: ubuntu-latest
             label: linux-x86_64
             suffix: ""
             archive: tar.gz
+            installer: linux.AppImage
           - os: macos-latest
             label: macos-arm64
             suffix: ""
             archive: zip
+            installer: macos-apple-silicon.dmg
           - os: macos-15-intel
             label: macos-x86_64
             suffix: ""
             archive: zip
+            installer: macos-intel.dmg
     steps:
       - uses: actions/checkout@v7
       - name: Short CARGO_HOME (Windows MAX_PATH)
@@ -58,8 +62,10 @@ jobs:
         shell: bash
         run: |
           name="Madoka-launcher-$GITHUB_REF_NAME-${{ matrix.label }}"
-          bash scripts/package-macos.sh target/release "${GITHUB_REF_NAME#v}" "$name.zip"
+          dmg="Madoka-launcher-$GITHUB_REF_NAME-${{ matrix.installer }}"
+          bash scripts/package-macos.sh target/release "${GITHUB_REF_NAME#v}" "$name.zip" "$dmg"
           echo "ARCHIVE=$name.zip" >> "$GITHUB_ENV"
+          echo "INSTALLER=$dmg" >> "$GITHUB_ENV"
       - name: Package
         if: runner.os != 'macOS'
         shell: bash
@@ -73,10 +79,39 @@ jobs:
             tar czf "$name.tar.gz" "$name"
           fi
           echo "ARCHIVE=$name.${{ matrix.archive }}" >> "$GITHUB_ENV"
+      # Installer asset names avoid the self-update target token
+      # (windows-x86_64 / linux-x86_64 / macos-arm64 / macos-x86_64) so the
+      # portable archive stays the only asset `self_update` matches.
+      - name: Package installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $icon = Get-ChildItem target/release/build -Recurse -Filter icon.ico |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          $base = "Madoka-launcher-$env:GITHUB_REF_NAME-windows-setup"
+          & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME -replace '^v', '')" `
+            "/DSourceDir=$PWD\target\release" "/DIconFile=$($icon.FullName)" `
+            "/DOutputDir=$PWD" "/DOutputBaseFilename=$base" scripts\package-windows.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed: $LASTEXITCODE" }
+          echo "INSTALLER=$base.exe" >> $env:GITHUB_ENV
+      - name: Package AppImage (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          appimage="Madoka-launcher-$GITHUB_REF_NAME-${{ matrix.installer }}"
+          bash scripts/package-linux-appimage.sh target/release "$appimage"
+          echo "INSTALLER=$appimage" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.label }}
-          path: ${{ env.ARCHIVE }}
+          path: |
+            ${{ env.ARCHIVE }}
+            ${{ env.INSTALLER }}
           if-no-files-found: error
 
   publish:
