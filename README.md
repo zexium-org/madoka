@@ -25,6 +25,14 @@ Madoka Launcher は完全無料・自由・オープンソースです。広告�
 
 [zexium.org](https://zexium.org/madoka) から Madoka Launcher を入手できます。
 
+| OS | インストーラー形式 | ポータブル形式 |
+| --- | --- | --- |
+| Windows | `-windows-setup.exe`（Inno Setup、ユーザー単位） | `-windows-x86_64.zip` |
+| macOS | `-macos-apple-silicon.dmg` / `-macos-intel.dmg` | `-macos-arm64.zip` / `-macos-x86_64.zip` |
+| Linux | `-linux.AppImage` | `-linux-x86_64.tar.gz` |
+
+いずれも未署名のため、Windows SmartScreen / macOS Gatekeeper の警告が出る場合があります。AppImage はシステムライブラリを同梱しないため、ホストに `libwebkit2gtk-4.1` と `libgtk-3` が必要です。AppImage 内では自己更新は使えません。
+
 Windows、Linux 及び macOS に対応しています。macOS では Freya NLE、MacUtl（Apple Silicon 限定）、Zerium（Apple Silicon 限定）、Beutl を管理できます。
 
 Linux の Zerium は AppImage 内蔵の自動更新が有効なため、起動後に記録上の版より新しくなる場合があります。
