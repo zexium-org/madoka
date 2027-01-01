@@ -2,11 +2,9 @@
 
 # Madoka Launcher とは
 
-ゆっくりMovieMaker 4（YMM4） / AviUtl（ExEdit0 / ExEdit2） / NeoUtl / Freya NLE / MacUtl / Zerium / SVVM / Beutl 専用の、バージョン・プラグイン・インスタンス管理アプリです。
+動画編集ソフトウェア専用の、バージョン・プラグイン・インスタンス管理アプリです。
 
-動画編集ソフト本体及び拡張プラグインのダウンロードと整理を簡単に行えます。
-
-Madoka Launcher は完全無料・自由・オープンソースです。広告やトラッキング等は一切ありません。
+Madoka Launcher は完全無料・自由・オープンソースです。Madoka Launcher に広告やトラッキング等は一切ありません。
 
 類似の他アプリとの違いは以下の通りです。
 - 複数の動画編集ソフトの管理
