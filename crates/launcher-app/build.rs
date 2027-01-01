@@ -1,6 +1,8 @@
 //! Renders `assets/Madoka.svg` for the executable icon.
 //! On Windows targets it embeds the image as the executable icon (resource ordinal 1).
 //! On macOS targets it writes `$OUT_DIR/icon.icns`, which `scripts/package-macos.sh` puts in the bundle.
+//! On Linux targets it writes `$OUT_DIR/icon.png`, which `scripts/package-linux-appimage.sh`
+//! uses as the AppImage `.DirIcon`; appimagetool requires a PNG there, not an SVG.
 //! The SVG renders without text and without raster images.
 
 use std::env;
@@ -14,6 +16,7 @@ use resvg::usvg::{Options, Resolvers, Tree};
 
 const SOURCE: &str = "../../assets/Madoka.svg";
 const EXECUTABLE_ICON_SIDES: [u16; 7] = [16, 24, 32, 48, 64, 128, 256];
+const PNG_ICON_SIDE: u16 = 256;
 const ICO_HEADER_BYTES: u32 = 6;
 const ICO_ENTRY_BYTES: u32 = 16;
 /// PNG-based ICNS entries: the type code and the side in pixels.
@@ -41,6 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => embed_executable_icon(&tree, &out)?,
         Ok("macos") => write_icns(&tree, &out)?,
+        Ok("linux") => write_png(&tree, &out)?,
         _ => {}
     }
     Ok(())
@@ -87,6 +91,14 @@ fn embed_executable_icon(tree: &Tree, out: &Path) -> Result<(), Box<dyn Error>> 
     )?;
     embed_resource::compile(&rc, embed_resource::NONE).manifest_required()?;
     Ok(())
+}
+
+fn write_png(tree: &Tree, out: &Path) -> Result<(), Box<dyn Error>> {
+    let png = render(tree, PNG_ICON_SIDE)?.encode_png()?;
+    Ok(context(
+        "write icon.png",
+        fs::write(out.join("icon.png"), png),
+    )?)
 }
 
 fn write_icns(tree: &Tree, out: &Path) -> Result<(), Box<dyn Error>> {
