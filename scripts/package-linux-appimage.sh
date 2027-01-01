@@ -16,17 +16,26 @@ output=${2:?output AppImage}
 appdir=$(mktemp -d)/Madoka-Launcher.AppDir
 trap 'rm -rf "$(dirname "$appdir")"' EXIT
 
+# The newest `icon.png` that the build script of launcher-app rendered from
+# `assets/Madoka.svg`. `.DirIcon` must be a PNG: appimagetool warns that an
+# SVG is too hard for file managers and thumbnailers to parse, and a future
+# release will refuse to build with one.
+icon=$(find "$profile_dir/build" -name icon.png -exec ls -t {} + | sed -n 1p)
+test -n "$icon" || { echo "icon.png not found under $profile_dir/build" >&2; exit 1; }
+
 mkdir -p "$appdir/usr/bin" \
   "$appdir/usr/share/applications" \
+  "$appdir/usr/share/icons/hicolor/256x256/apps" \
   "$appdir/usr/share/icons/hicolor/scalable/apps"
 cp "$profile_dir/Madoka-Launcher" "$profile_dir/Madoka-Browser" "$appdir/usr/bin/"
 cp LICENSE README.md "$appdir/usr/share/"
 cp assets/Madoka-Launcher.desktop "$appdir/usr/share/applications/"
+cp "$icon" "$appdir/usr/share/icons/hicolor/256x256/apps/Madoka-Launcher.png"
 cp assets/Madoka.svg "$appdir/usr/share/icons/hicolor/scalable/apps/Madoka-Launcher.svg"
 # appimagetool requires these three at the AppDir root.
 cp assets/Madoka-Launcher.desktop "$appdir/"
-cp assets/Madoka.svg "$appdir/Madoka-Launcher.svg"
-ln -s Madoka-Launcher.svg "$appdir/.DirIcon"
+cp "$icon" "$appdir/Madoka-Launcher.png"
+ln -s Madoka-Launcher.png "$appdir/.DirIcon"
 ln -s usr/bin/Madoka-Launcher "$appdir/AppRun"
 chmod -R a+rX "$appdir"
 
