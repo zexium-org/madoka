@@ -241,7 +241,7 @@ fn version_label(version: &AppVersion) -> String {
     }
 }
 
-impl ShellApp<'_> {
+impl ShellApp {
     /// 新規作成画面を開く。未取得なら版の取得を始める。
     pub(super) fn enter_new_instance(&mut self) {
         if self.new_instance.needs_load() {
