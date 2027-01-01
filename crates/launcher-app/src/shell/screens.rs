@@ -191,7 +191,7 @@ pub(super) fn accent_seed(stored: Option<&str>) -> Option<[f32; 4]> {
     })
 }
 
-impl ShellApp {
+impl ShellApp<'_> {
     pub(super) fn tasks_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let tasks = self.services.board.snapshot();
@@ -552,7 +552,7 @@ fn state_icon(state: &TaskState) -> IconName {
     }
 }
 
-fn progress_row(app: &ShellApp, label: String, ratio: f64) -> View {
+fn progress_row(app: &ShellApp<'_>, label: String, ratio: f64) -> View {
     let palette = app.theme.palette(app.scale);
     View::row()
         .gap(16.0)

@@ -556,7 +556,7 @@ const SAMPLE_JSON: &str = r#"{
   ]
 }"#;
 
-impl ShellApp {
+impl ShellApp<'_> {
     /// 編集画面の状態を退避する。別の画面へ移るときに呼ぶ。
     pub(super) fn stash_edit(&mut self) {
         if self.edit.id.is_some() {
@@ -1475,7 +1475,7 @@ fn wrapped_buttons(buttons: Vec<(String, View)>, width: f32) -> Vec<View> {
     rows
 }
 
-impl ShellApp {
+impl ShellApp<'_> {
     pub(super) fn edit_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         // 検索文字列の変化で表示件数を戻す。
@@ -2489,7 +2489,7 @@ fn platform_line(package: &Package) -> String {
     parts.join(" · ")
 }
 
-impl ShellApp {
+impl ShellApp<'_> {
     fn detail_view(&mut self, instance: &Instance, package: &Package, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let status = status_of(instance, package);
