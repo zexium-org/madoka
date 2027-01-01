@@ -247,10 +247,10 @@ enum Event {
     },
 }
 
-pub struct ShellApp<'w> {
+pub struct ShellApp {
     scale: Scale,
     theme: Theme,
-    chrome: Chrome<'w>,
+    chrome: Chrome,
     ui: Ui<Slot>,
     editing: Editing,
     services: Services,
@@ -324,7 +324,7 @@ scrolls [
     ScrollHost::page(Slot::Scroll),
 ]);
 
-impl ShellApp<'_> {
+impl ShellApp {
     #[must_use]
     pub fn new(fonts: FontSystem, services: Services, waker: Waker) -> Self {
         strings::set_locale(services.locale());
@@ -1245,7 +1245,7 @@ impl ShellApp<'_> {
     }
 }
 
-impl Shell for ShellApp<'_> {
+impl Shell for ShellApp {
     const LABEL: &'static str = "Madoka Launcher";
 
     fn parts(&mut self, [lw, lh]: [f32; 2]) -> Parts {
