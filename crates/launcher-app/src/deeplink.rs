@@ -7,7 +7,7 @@
 //! - Legacy `aviutl2-catalog://` is also accepted for compatibility.
 
 use std::io::{BufRead, BufReader, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use interprocess::local_socket::{
     GenericFilePath, GenericNamespaced, ListenerOptions, Name, NameType, Stream, prelude::*,
@@ -33,6 +33,21 @@ fn ipc_name(label: &'static str) -> std::io::Result<Name<'static>> {
 }
 
 static IPC_RX: Mutex<Option<std::sync::mpsc::Receiver<String>>> = Mutex::new(None);
+
+/// URL 受信時に UI を起こすコールバック。殻が起動時に1回だけ登録する。
+/// 周期 poll で起こす代わりに、受信した瞬間だけ再描画させる。
+static WAKE: OnceLock<Arc<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// 受信時の wake を登録する。2回目以降は無視する。
+pub fn set_wake_callback(wake: Arc<dyn Fn() + Send + Sync>) {
+    let _ = WAKE.set(wake);
+}
+
+fn wake_ui() {
+    if let Some(wake) = WAKE.get() {
+        wake();
+    }
+}
 
 /// Initializes the IPC listener and registers the URL scheme with the OS.
 pub fn init() {
@@ -210,6 +225,7 @@ fn start_listener_at(label: &'static str) -> Option<std::sync::mpsc::Receiver<St
                         if tx.send(trimmed).is_err() {
                             return;
                         }
+                        wake_ui();
                     }
                 }
                 Err(err) => warn!("IPC accept error: {err}"),
