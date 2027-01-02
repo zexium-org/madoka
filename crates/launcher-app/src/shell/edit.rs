@@ -12,8 +12,10 @@
 //! 一覧は仮想スクロールでなく先頭から一定件数ずつ「さらに表示」で増やす。
 
 use std::collections::{BTreeSet, HashMap};
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
+use contixion::app::Gfx;
 use contixion::icons::IconName;
 use contixion::platform::{ClipboardBackend, SystemClipboard};
 use contixion::widget::{Pool, WidgetId, Widgets};
@@ -556,7 +558,7 @@ const SAMPLE_JSON: &str = r#"{
   ]
 }"#;
 
-impl ShellApp {
+impl<'d> ShellApp<'d> {
     /// 編集画面の状態を退避する。別の画面へ移るときに呼ぶ。
     pub(super) fn stash_edit(&mut self) {
         if self.edit.id.is_some() {
@@ -699,8 +701,8 @@ impl ShellApp {
         );
     }
 
-    /// 現在のスクリーンショットを GPU の画像へ反映する。`parts` の先頭で呼ぶ。
-    pub(super) fn sync_screenshot(&mut self) {
+    /// 現在のスクリーンショットを GPU の画像へ反映する。`tick` で呼ぶ。
+    pub(super) fn sync_screenshot(&mut self, mut gfx: Option<&mut Gfx<'d>>) {
         let desired = (self.screen == Screen::Edit)
             .then(|| self.edit.current_screenshot())
             .flatten();
@@ -708,41 +710,59 @@ impl ShellApp {
             return;
         }
         let Some(url) = desired else {
-            self.chrome.set_image(None);
-            self.shot_texture = None;
-            self.shot_url = None;
+            if gfx
+                .as_deref_mut()
+                .is_none_or(|gfx| gfx.set_image(None).is_ok())
+            {
+                self.shot_texture = None;
+                self.shot_url = None;
+            }
             return;
         };
         let Some(ImageState::Ready(image)) = self.edit.images.get(&url) else {
             // 取得中・失敗。表示中の画像を消して、取得完了後に載せ直す。
-            if self.shot_url.is_some() {
-                self.chrome.set_image(None);
+            if self.shot_url.is_some()
+                && gfx
+                    .as_deref_mut()
+                    .is_none_or(|gfx| gfx.set_image(None).is_ok())
+            {
                 self.shot_texture = None;
                 self.shot_url = None;
             }
             return;
         };
         let image = image.clone();
-        let Some((device, queue)) = self.chrome.gpu() else {
+        let Some(gfx) = gfx else {
             return;
         };
-        let texture = device.create_texture(&ngpu::api::TextureDesc {
-            label: Some("screenshot"),
-            width: image.width,
-            height: image.height,
-            format: ngpu::api::TextureFormat::Rgba8Unorm,
-            kind: ngpu::api::TextureKind::Interpolated,
-            flags: ngpu::api::TextureFlags::COPY_DST,
-            mip_levels: 1,
-        });
+        let (Some(width), Some(height)) =
+            (NonZeroU32::new(image.width), NonZeroU32::new(image.height))
+        else {
+            self.shot_url = Some(url);
+            return;
+        };
+        let (device, queue) = gfx.gpu();
+        let texture = device.create_texture(
+            ngpu::api::device::SlotPolicy::Wait,
+            &ngpu::api::resource::TextureDesc {
+                label: Some("screenshot"),
+                extent: ngpu::api::resource::Extent2D::new(width, height),
+                kind: ngpu::api::resource::InterpolatedKind {
+                    format: ngpu::api::resource::SampledFormat::Rgba8Unorm,
+                },
+                flags: ngpu::api::resource::TextureFlags::COPY_DST,
+                mip_levels: ngpu::api::resource::MipLevels::ONE,
+            },
+        );
         let Ok(texture) = texture else {
             self.shot_url = Some(url);
             return;
         };
-        let written = queue.write_texture(
+        let texture = texture.erase_kind();
+        let written = queue.write_texture_sync(
             &texture,
             &image.rgba,
-            &ngpu::api::TextureDataLayout {
+            &ngpu::api::resource::TextureDataLayout {
                 mip_level: 0,
                 x: 0,
                 y: 0,
@@ -750,11 +770,10 @@ impl ShellApp {
                 height: image.height,
             },
         );
-        if written.is_err() {
+        if written.is_err() || gfx.set_image(Some(&texture)).is_err() {
             self.shot_url = Some(url);
             return;
         }
-        self.chrome.set_image(Some(&texture));
         self.shot_texture = Some(texture);
         self.shot_url = Some(url);
     }
@@ -1475,7 +1494,7 @@ fn wrapped_buttons(buttons: Vec<(String, View)>, width: f32) -> Vec<View> {
     rows
 }
 
-impl ShellApp {
+impl ShellApp<'_> {
     pub(super) fn edit_view(&mut self, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         // 検索文字列の変化で表示件数を戻す。
@@ -2489,7 +2508,7 @@ fn platform_line(package: &Package) -> String {
     parts.join(" · ")
 }
 
-impl ShellApp {
+impl ShellApp<'_> {
     fn detail_view(&mut self, instance: &Instance, package: &Package, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let status = status_of(instance, package);
