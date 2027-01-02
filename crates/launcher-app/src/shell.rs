@@ -22,6 +22,7 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use contixion::app::Gfx;
 use contixion::editing::Editing;
 use contixion::host::{MenuLayers, Ui};
 use contixion::icons::IconName;
@@ -247,7 +248,7 @@ enum Event {
     },
 }
 
-pub struct ShellApp {
+pub struct ShellApp<'d> {
     scale: Scale,
     theme: Theme,
     chrome: Chrome,
@@ -275,7 +276,7 @@ pub struct ShellApp {
     browsing: bool,
     /// 起動時 URL。一覧の読込後に実行する。
     pending_deeplink: Option<String>,
-    shot_texture: Option<contixion::gpu::Texture>,
+    shot_texture: Option<contixion::gpu::Texture<'d, contixion::gpu::AnyTextureKind>>,
     shot_url: Option<String>,
     settings: SettingsState,
     new_instance: NewInstanceState,
@@ -288,9 +289,9 @@ pub struct ShellApp {
     pending: usize,
 }
 
-contixion::editor_fields!(ShellApp, editing, chrome, scale);
+contixion::editor_fields!(ShellApp<'_>, editing, chrome, scale);
 
-contixion::widget_slots!(ShellApp, ui, pub enum Slot {
+contixion::widget_slots!(ShellApp<'_>, ui, pub enum Slot {
     Nav => nav,
     Buttons => buttons,
     ActionButtons => action_buttons,
@@ -324,7 +325,7 @@ scrolls [
     ScrollHost::page(Slot::Scroll),
 ]);
 
-impl ShellApp {
+impl ShellApp<'_> {
     #[must_use]
     pub fn new(fonts: FontSystem, services: Services, waker: Waker) -> Self {
         strings::set_locale(services.locale());
@@ -1245,8 +1246,16 @@ impl ShellApp {
     }
 }
 
-impl Shell for ShellApp {
+impl<'d> Shell<'d> for ShellApp<'d> {
     const LABEL: &'static str = "Madoka Launcher";
+
+    fn configure_gfx(&mut self, gfx: &mut Gfx<'d>) {
+        if let Some(texture) = &self.shot_texture
+            && gfx.set_image(Some(texture)).is_err()
+        {
+            self.shot_url = None;
+        }
+    }
 
     fn parts(&mut self, [lw, lh]: [f32; 2]) -> Parts {
         self.buttons.begin();
@@ -1254,7 +1263,6 @@ impl Shell for ShellApp {
         self.edit.commons_checks.begin();
         self.commands.clear();
         self.action_commands.clear();
-        self.sync_screenshot();
         self.poll_settings();
         self.rebuild_nav();
         let palette = self.theme.palette(self.scale);
@@ -1285,13 +1293,14 @@ impl Shell for ShellApp {
         }
     }
 
-    fn tick(&mut self, _lap: contixion::app::Lap) {
+    fn tick(&mut self, _lap: contixion::app::Lap, gfx: Option<&mut Gfx<'d>>) {
         while let Ok(event) = self.events.try_recv() {
             self.event(event);
         }
         if let Some(url) = deeplink::poll_incoming() {
             self.handle_deeplink(&url);
         }
+        self.sync_screenshot(gfx);
     }
 
     fn animating(&self) -> bool {
@@ -1374,7 +1383,7 @@ pub fn run_shell(services: Services) -> Result<(), Box<dyn std::error::Error>> {
             size: [1100, 720],
             position: None,
         },
-        move |waker| ShellApp::new(fonts, services, waker),
+        move |_gpu, launch| launch.run(move |waker| ShellApp::new(fonts, services, waker)),
     )?;
     Ok(())
 }
