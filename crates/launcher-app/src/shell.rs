@@ -159,8 +159,10 @@ pub(super) enum Command {
     EditTogglePause(String, bool),
     EditScan,
     EditCategory(Option<String>),
+    EditToggleCategories,
     EditTag(String),
     EditTagsClear,
+    EditToggleTags,
     EditSort(SortOrder),
     EditStatus(usize),
     EditAuthor(String),
@@ -263,6 +265,10 @@ pub struct ShellApp<'d> {
     action_buttons: Pool<ActionButtonState>,
     action_commands: Vec<Command>,
     instances: Vec<Instance>,
+    /// 一覧差し替えの版数。編集画面の Instance キャッシュ無効化に使う。
+    instances_rev: u64,
+    /// 編集画面用 Instance の共有コピー。毎フレーム deep clone しない。
+    edit_instance: Option<(u64, InstanceId, std::rc::Rc<Instance>)>,
     failures: Vec<String>,
     notice: Option<String>,
     edit: EditState,
@@ -340,17 +346,9 @@ impl ShellApp<'_> {
             Theme::Dark
         };
         contixion::tokens::set_accent_seed(screens::accent_seed(services.theme_color()));
-        // idle 時も deeplink の poll が進むよう、250ms 周期で起こす。`Waker::wake` は失敗を返さないため、
-        // スレッドはプロセス終了まで生きる。
-        {
-            let waker = waker.clone();
-            std::thread::spawn(move || {
-                loop {
-                    std::thread::sleep(std::time::Duration::from_millis(250));
-                    waker.wake();
-                }
-            });
-        }
+        // deeplink は受信した瞬間だけ起こす。周期 wake は idle 時も画面全体の
+        // 再構築を起こすため置かない (`tick` の poll は wake 後に進む)。
+        deeplink::set_wake_callback(waker.clone().into_fn());
         let hide_deprecated_notice = services.hides_deprecated_notice();
         let settings = SettingsState::new(&services, theme == Theme::Dark);
         let new_instance = NewInstanceState::new(services.host);
@@ -372,6 +370,8 @@ impl ShellApp<'_> {
             action_buttons: Pool::new(),
             action_commands: Vec::new(),
             instances: Vec::new(),
+            instances_rev: 0,
+            edit_instance: None,
             failures: Vec::new(),
             notice: None,
             edit: EditState::default(),
@@ -639,8 +639,10 @@ impl ShellApp<'_> {
             | Command::EditTogglePause(..)
             | Command::EditScan
             | Command::EditCategory(_)
+            | Command::EditToggleCategories
             | Command::EditTag(_)
             | Command::EditTagsClear
+            | Command::EditToggleTags
             | Command::EditSort(_)
             | Command::EditStatus(_)
             | Command::EditAuthor(_)
@@ -773,6 +775,7 @@ impl ShellApp<'_> {
         match event {
             Event::Loaded(Ok(loaded)) => {
                 self.instances = loaded.instances;
+                self.instances_rev = self.instances_rev.wrapping_add(1);
                 self.failures = loaded.failures;
                 let ids: Vec<InstanceId> = self.instances.iter().map(|i| i.config.id).collect();
                 self.saved_edits.retain(|id, _| ids.contains(id));
@@ -1297,7 +1300,7 @@ impl<'d> Shell<'d> for ShellApp<'d> {
         while let Ok(event) = self.events.try_recv() {
             self.event(event);
         }
-        if let Some(url) = deeplink::poll_incoming() {
+        while let Some(url) = deeplink::poll_incoming() {
             self.handle_deeplink(&url);
         }
         self.sync_screenshot(gfx);

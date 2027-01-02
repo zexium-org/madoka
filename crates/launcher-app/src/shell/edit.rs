@@ -9,11 +9,16 @@
 //!
 //! Markdown は `super::markdown` が装飾付きで描く (リンクは色付けに加え
 //! ブロックの後ろのボタン列、画像は alt 文だけ)。
-//! 一覧は仮想スクロールでなく先頭から一定件数ずつ「さらに表示」で増やす。
+//! 一覧は「さらに表示」で表示上限を増やしつつ、行生成はスクロール位置から
+//! 導いた可視窓 (前後1画面分の余白付き) だけに限る。画面外の行は高さだけの
+//! スペーサで置き換え、カタログの分類・絞り込み結果は入力が変わるまで
+//! キャッシュして毎フレームの全件処理を避ける。
 
 use std::collections::{BTreeSet, HashMap};
 use std::num::NonZeroU32;
+use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use contixion::app::Gfx;
 use contixion::icons::IconName;
@@ -36,6 +41,11 @@ use crate::ops::{AppUpdates, Browsed, ConfigEntry};
 use crate::strings;
 
 const PAGE_SIZE: usize = 100;
+/// 編集画面の見出し+タブ+本文余白の高さ概算。可視窓の位置決めにだけ使い、
+/// 誤差は前後1画面分の余白で吸収する。
+const EDIT_TOP_ESTIMATE: f32 = 128.0;
+/// 行間。閲覧一覧の列 gap と一致させる。
+const BROWSE_GAP: f32 = 12.0;
 const SUMMARY_CHARS: usize = 90;
 const THUMBNAIL_HEIGHT: f32 = 280.0;
 const PREVIEW_HEIGHT: f32 = 640.0;
@@ -108,8 +118,117 @@ enum StatusFilter {
 pub(super) enum Catalog {
     Idle,
     Loading,
-    Ready(Vec<Package>),
+    /// 描画のたびに借用と `&mut self` を両立させるため Rc で共有する。
+    /// 数百件の deep clone を毎フレーム行わない。
+    Ready(Rc<Vec<Package>>),
     Failed(String),
+}
+
+/// カタログから導くカテゴリ・タグ一覧。カタログ版が変わるまで再利用する。
+struct Facets {
+    rev: u64,
+    categories: Vec<String>,
+    tags: Vec<String>,
+}
+
+/// 絞り込み・並び替えの入力。どれか変われば再計算する。
+#[derive(PartialEq, Eq)]
+struct BrowseKey {
+    rev: u64,
+    needle: String,
+    category: Option<String>,
+    tags: BTreeSet<String>,
+    sort: SortOrder,
+    status: StatusFilter,
+    hide_deprecated: bool,
+    /// 導入済み (id, 版) の指紋。状態フィルタと並びに効く。
+    installed: u64,
+    /// 並び替えの基準日 (ユリウス日)。
+    day: i32,
+}
+
+/// 絞り込み結果。`shown` はカタログ内の添字、`heights` は同じ順の行高概算。
+struct BrowseCache {
+    key: BrowseKey,
+    shown: Vec<usize>,
+    heights: Vec<f32>,
+    width_bits: u32,
+}
+
+/// Commons 一覧。カタログ版か導入済みが変わるまで再利用する。
+struct CommonsCache {
+    rev: u64,
+    installed: u64,
+    items: Vec<(String, String, String)>,
+}
+
+/// 導入済みプラグインの指紋。件数はカタログより桁違いに小さい。
+fn installed_fingerprint(instance: &Instance) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for record in &instance.config.plugins {
+        record.id.hash(&mut hasher);
+        record.version.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// 生成する行範囲と上下スペーサ高さ。
+struct RowWindow {
+    range: Range<usize>,
+    top: f32,
+    bottom: f32,
+}
+
+/// スクロール位置から可視窓を導く。`heights` は各行の高さ、`gap` は行間、
+/// `rows_top` はページ先頭から行列先頭までの概算。可視範囲の前後1画面分
+/// まで生成し、`rows_top` の概算誤差と高速スクロールを吸収する。
+fn row_window(heights: &[f32], gap: f32, rows_top: f32, offset: f32, viewport: f32) -> RowWindow {
+    let total: f32 = heights.iter().map(|height| height + gap).sum();
+    if !(viewport.is_finite() && viewport > 0.0) {
+        // 初回レイアウト前は先頭ページ分だけ生成する。
+        let end = heights.len().min(PAGE_SIZE);
+        let shown: f32 = heights[..end].iter().map(|height| height + gap).sum();
+        return RowWindow {
+            range: 0..end,
+            top: 0.0,
+            bottom: (total - shown - gap).max(0.0),
+        };
+    }
+    let lo = offset - rows_top - viewport;
+    let hi = offset - rows_top + viewport * 2.0;
+    let mut start = heights.len();
+    let mut end = heights.len();
+    let mut prefix = 0.0_f32;
+    for (index, height) in heights.iter().enumerate() {
+        let pitch = height + gap;
+        if start == heights.len() && prefix + pitch > lo {
+            start = index;
+        }
+        if prefix >= hi {
+            end = index;
+            break;
+        }
+        prefix += pitch;
+    }
+    if start == heights.len() {
+        start = end;
+    }
+    let top: f32 = heights[..start].iter().map(|height| height + gap).sum();
+    let shown: f32 = heights[start..end].iter().map(|height| height + gap).sum();
+    RowWindow {
+        range: start..end,
+        top: (top - gap).max(0.0),
+        bottom: (total - top - shown - gap).max(0.0),
+    }
+}
+
+/// 概算文字幅から折り返し行数を数える。実測より広く取る概算なので、
+/// 行高は実際以上になり、文字が次の行へ重ならない方向に倒れる。
+fn text_lines(text: &str, size: f32, width: f32) -> f32 {
+    (super::text_width_estimate(text, size) / width.max(1.0))
+        .ceil()
+        .max(1.0)
 }
 
 /// 復号済みスクリーンショット (RGBA8)。
@@ -156,6 +275,13 @@ pub(super) struct EditState {
     hide_deprecated: bool,
     pub(super) hide_deprecated_check: CheckboxState,
     catalog: Catalog,
+    /// カタログ差し替えのたびに増える版数。キャッシュ無効化の鍵。
+    catalog_rev: u64,
+    facets: Option<Rc<Facets>>,
+    browse_cache: Option<Rc<BrowseCache>>,
+    commons_cache: Option<Rc<CommonsCache>>,
+    categories_expanded: bool,
+    tags_expanded: bool,
     /// JSON 登録したマニフェスト。再読込後もカタログに残る。
     registered: Vec<Package>,
     pending_install: Option<String>,
@@ -199,6 +325,12 @@ impl Default for EditState {
             hide_deprecated: false,
             hide_deprecated_check: CheckboxState::new(t!("hide_deprecated").into_owned()),
             catalog: Catalog::Idle,
+            catalog_rev: 0,
+            facets: None,
+            browse_cache: None,
+            commons_cache: None,
+            categories_expanded: false,
+            tags_expanded: false,
             registered: Vec::new(),
             pending_install: None,
             pending_updates: false,
@@ -252,7 +384,7 @@ impl EditState {
         self.license = None;
         self.refresh_identity(instance);
         if matches!(self.catalog, Catalog::Loading) {
-            self.catalog = Catalog::Idle;
+            self.set_catalog(Catalog::Idle);
         }
     }
 
@@ -288,6 +420,140 @@ impl EditState {
             Catalog::Ready(packages) => packages.iter().find(|package| package.id == id),
             _ => None,
         }
+    }
+
+    /// カタログを差し替え、版数を進めて導出キャッシュを無効化する。
+    fn set_catalog(&mut self, catalog: Catalog) {
+        self.catalog = catalog;
+        self.catalog_rev = self.catalog_rev.wrapping_add(1);
+    }
+
+    fn catalog_rc(&self) -> Option<Rc<Vec<Package>>> {
+        match &self.catalog {
+            Catalog::Ready(packages) => Some(Rc::clone(packages)),
+            _ => None,
+        }
+    }
+
+    /// カテゴリ・タグ一覧。カタログ版が同じ間は集計し直さない。
+    fn facets(&mut self) -> Rc<Facets> {
+        if let Some(facets) = &self.facets
+            && facets.rev == self.catalog_rev
+        {
+            return Rc::clone(facets);
+        }
+        let (mut categories, mut tags) = (Vec::new(), Vec::new());
+        if let Catalog::Ready(packages) = &self.catalog {
+            for package in packages.iter() {
+                categories.extend(package.categories.iter().cloned());
+                tags.extend(package.tags.iter().cloned());
+            }
+            categories.sort_unstable();
+            categories.dedup();
+            tags.sort_unstable();
+            tags.dedup();
+        }
+        let facets = Rc::new(Facets {
+            rev: self.catalog_rev,
+            categories,
+            tags,
+        });
+        self.facets = Some(Rc::clone(&facets));
+        facets
+    }
+
+    /// 絞り込み・並び替え結果。入力が同じ間は全件処理し直さない。
+    /// 検索語の変化でだけ再計算するので、デバウンスは要らない。
+    fn browse_cache(&mut self, instance: &Instance, needle: &str, width: f32) -> Rc<BrowseCache> {
+        let key = BrowseKey {
+            rev: self.catalog_rev,
+            needle: needle.to_owned(),
+            category: self.category.clone(),
+            tags: self.tags.clone(),
+            sort: self.sort_order,
+            status: self.status_filter,
+            hide_deprecated: self.hide_deprecated,
+            installed: installed_fingerprint(instance),
+            day: today().to_julian_day(),
+        };
+        if let Some(cache) = &self.browse_cache
+            && cache.key == key
+            && cache.width_bits == width.to_bits()
+        {
+            return Rc::clone(cache);
+        }
+        let mut shown = Vec::new();
+        if let Catalog::Ready(packages) = &self.catalog {
+            let mut refs: Vec<&Package> = packages
+                .iter()
+                .filter(|package| !self.hide_deprecated || !package.deprecated)
+                .filter(|package| match self.status_filter {
+                    StatusFilter::All => true,
+                    StatusFilter::Installed => status_of(instance, package) != Status::NotInstalled,
+                    StatusFilter::NotInstalled => {
+                        status_of(instance, package) == Status::NotInstalled
+                    }
+                })
+                .filter(|package| {
+                    self.category
+                        .as_ref()
+                        .is_none_or(|category| package.categories.contains(category))
+                })
+                .filter(|package| self.tags.iter().all(|tag| package.tags.contains(tag)))
+                .filter(|package| matches_query(package, needle))
+                .collect();
+            sort_packages(&mut refs, self.sort_order, packages, today());
+            // 参照から添字へ戻す。再計算時だけの処理で、件数は数百程度。
+            shown = refs
+                .iter()
+                .filter_map(|package| {
+                    packages
+                        .iter()
+                        .position(|other| std::ptr::eq(other, *package))
+                })
+                .collect();
+        }
+        let heights = match &self.catalog {
+            Catalog::Ready(packages) => shown
+                .iter()
+                .map(|&index| package_row_height(&packages[index], width))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let cache = Rc::new(BrowseCache {
+            key,
+            shown,
+            heights,
+            width_bits: width.to_bits(),
+        });
+        self.browse_cache = Some(Rc::clone(&cache));
+        cache
+    }
+
+    /// Commons 一覧。導入済み×カタログの全件照合は入力変化時だけ行う。
+    fn commons_cache(&mut self, instance: &Instance) -> Rc<CommonsCache> {
+        let installed = installed_fingerprint(instance);
+        if let Some(cache) = &self.commons_cache
+            && cache.rev == self.catalog_rev
+            && cache.installed == installed
+        {
+            return Rc::clone(cache);
+        }
+        let mut items = Vec::new();
+        for record in &instance.config.plugins {
+            if let Some(pkg) = self.package(&record.id)
+                && let Some(commons_id) = &pkg.niconi_commons_id
+            {
+                items.push((record.id.clone(), pkg.name.clone(), commons_id.clone()));
+            }
+        }
+        let cache = Rc::new(CommonsCache {
+            rev: self.catalog_rev,
+            installed,
+            items,
+        });
+        self.commons_cache = Some(Rc::clone(&cache));
+        cache
     }
 
     /// `packages` に登録済みマニフェストを重ねる (同 id は置換)。
@@ -394,11 +660,12 @@ impl EditState {
         }
         match &self.catalog {
             Catalog::Ready(packages) => {
-                self.catalog = Catalog::Ready(self.with_registered(packages.clone()));
+                let packages = self.with_registered((**packages).clone());
+                self.set_catalog(Catalog::Ready(Rc::new(packages)));
             }
             Catalog::Loading => {}
             Catalog::Idle | Catalog::Failed(_) => {
-                self.catalog = Catalog::Ready(self.registered.clone());
+                self.set_catalog(Catalog::Ready(Rc::new(self.registered.clone())));
             }
         }
         Ok(t!("json_registered", id = id).into_owned())
@@ -450,6 +717,56 @@ fn truncated(summary: &str) -> String {
     } else {
         line.to_owned()
     }
+}
+
+/// 一覧行の題名。行生成と行高概算で共用する。
+fn package_title(package: &Package) -> String {
+    let mut title = format!(
+        "{}  {}",
+        package.name,
+        t!("by_author", author = package.author)
+    );
+    if package.deprecated {
+        title.push_str(&format!("  ({})", t!("deprecated")));
+    }
+    if let Some(commons_id) = &package.niconi_commons_id {
+        title.push_str(&format!("  {commons_id}"));
+    }
+    title
+}
+
+/// 一覧行のタグ行 (先頭3件)。
+fn package_tags_line(package: &Package) -> String {
+    package
+        .tags
+        .iter()
+        .take(3)
+        .map(|tag| format!("#{tag}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// 一覧行の高さ概算。行へ明示的に設定し、スペーサと一致させる。
+/// 文字行高はフォントサイズの1.4倍 (contixion の行高定義)。
+fn package_row_height(package: &Package, width: f32) -> f32 {
+    let text_w = (width - 300.0).max(1.0);
+    let mut blocks = vec![
+        (package_title(package), 15.0),
+        (truncated(&package.summary), 12.0),
+    ];
+    if !package.tags.is_empty() {
+        blocks.push((package_tags_line(package), 11.0));
+    }
+    let platform = platform_line(package);
+    if !platform.is_empty() {
+        blocks.push((platform, 11.0));
+    }
+    let text: f32 = blocks
+        .iter()
+        .map(|(text, size)| text_lines(text, *size, text_w) * size * 1.4)
+        .sum();
+    // 上下余白16 + 枠線1 + ブロック間隔2。
+    17.0 + text + 2.0 * (blocks.len() - 1) as f32
 }
 
 /// changelog の `installed` より新しい版の節だけ。版の節が無ければ全体。
@@ -559,6 +876,21 @@ const SAMPLE_JSON: &str = r#"{
 }"#;
 
 impl<'d> ShellApp<'d> {
+    /// 編集中インスタンスの共有コピー。一覧が差し替わるまで再利用し、
+    /// 描画のたびの deep clone (プラグイン記録全体) を避ける。
+    fn edit_instance_rc(&mut self) -> Option<Rc<Instance>> {
+        let id = self.edit.id?;
+        if let Some((rev, cached_id, instance)) = &self.edit_instance
+            && *rev == self.instances_rev
+            && *cached_id == id
+        {
+            return Some(Rc::clone(instance));
+        }
+        let instance = Rc::new(self.instance(id)?.clone());
+        self.edit_instance = Some((self.instances_rev, id, Rc::clone(&instance)));
+        Some(instance)
+    }
+
     /// 編集画面の状態を退避する。別の画面へ移るときに呼ぶ。
     pub(super) fn stash_edit(&mut self) {
         if self.edit.id.is_some() {
@@ -593,7 +925,7 @@ impl<'d> ShellApp<'d> {
         configure(&mut state);
         let load = state.needs_catalog();
         if load {
-            state.catalog = Catalog::Loading;
+            state.set_catalog(Catalog::Loading);
         }
         self.edit = state;
         self.screen = Screen::Edit;
@@ -642,10 +974,11 @@ impl<'d> ShellApp<'d> {
         if self.edit.id != Some(id) {
             return;
         }
-        self.edit.catalog = match result {
-            Ok(packages) => Catalog::Ready(self.edit.with_registered(packages)),
+        let catalog = match result {
+            Ok(packages) => Catalog::Ready(Rc::new(self.edit.with_registered(packages))),
             Err(reason) => Catalog::Failed(reason),
         };
+        self.edit.set_catalog(catalog);
         if !self.hide_deprecated_notice
             && let Some(instance) = self.instance(id).cloned()
         {
@@ -731,7 +1064,7 @@ impl<'d> ShellApp<'d> {
             }
             return;
         };
-        let image = image.clone();
+        // RGBA 全体の clone はしない。借用は書き込みまでで終わる。
         let Some(gfx) = gfx else {
             return;
         };
@@ -813,13 +1146,13 @@ impl<'d> ShellApp<'d> {
                     self.edit.tab = tab;
                     self.edit.tabs.selected_index = index;
                     if self.edit.needs_catalog() {
-                        self.edit.catalog = Catalog::Loading;
+                        self.edit.set_catalog(Catalog::Loading);
                         self.load_catalog(false);
                     }
                 }
             }
             Command::EditReloadCatalog => {
-                self.edit.catalog = Catalog::Loading;
+                self.edit.set_catalog(Catalog::Loading);
                 self.load_catalog(true);
             }
             Command::EditInstall(package_id) => self.install_package(&package_id),
@@ -872,7 +1205,7 @@ impl<'d> ShellApp<'d> {
             }
             Command::EditScan => {
                 let packages = match &self.edit.catalog {
-                    Catalog::Ready(packages) => packages.clone(),
+                    Catalog::Ready(packages) => (**packages).clone(),
                     _ => Vec::new(),
                 };
                 self.spawn(move |services| async move {
@@ -887,6 +1220,12 @@ impl<'d> ShellApp<'d> {
             Command::EditCategory(category) => {
                 self.edit.category = category;
                 self.edit.browse_limit = PAGE_SIZE;
+            }
+            Command::EditToggleCategories => {
+                self.edit.categories_expanded = !self.edit.categories_expanded;
+            }
+            Command::EditToggleTags => {
+                self.edit.tags_expanded = !self.edit.tags_expanded;
             }
             Command::EditTag(tag) => {
                 if !self.edit.tags.remove(&tag) {
@@ -1504,7 +1843,7 @@ impl ShellApp<'_> {
                 .clone_from(&self.edit.search.input.text);
             self.edit.browse_limit = PAGE_SIZE;
         }
-        let Some(instance) = self.edit.id.and_then(|id| self.instance(id).cloned()) else {
+        let Some(instance) = self.edit_instance_rc() else {
             let back = self.icon_button(
                 t!("back").into_owned(),
                 IconName::ChevronLeft,
@@ -1579,11 +1918,12 @@ impl ShellApp<'_> {
             page = page.with(pending);
         }
         // 詳細表示中はタブを出さない (選択中タブと中身が食い違うため)。
-        let viewing = self
-            .edit
-            .viewing_package_id
-            .as_deref()
-            .and_then(|id| self.edit.package(id).cloned());
+        // Package は clone せず、カタログ共有コピー内の添字で指す。
+        let viewing = self.edit.viewing_package_id.as_deref().and_then(|id| {
+            let catalog = self.edit.catalog_rc()?;
+            let index = catalog.iter().position(|package| package.id == id)?;
+            Some((catalog, index))
+        });
         if viewing.is_none() {
             self.edit.tabs.items = Tab::ALL
                 .iter()
@@ -1596,7 +1936,7 @@ impl ShellApp<'_> {
             page = page.with(View::column().pad(24.0, 4.0, 24.0, 0.0).with(tabs));
         }
         let content = match viewing {
-            Some(package) => self.detail_view(&instance, &package, content_w),
+            Some((catalog, index)) => self.detail_view(&instance, &catalog[index], content_w),
             None => match self.edit.tab {
                 Tab::Version => self.version_view(&instance, content_w),
                 Tab::Plugins => self.plugins_view(&instance, content_w),
@@ -1903,7 +2243,34 @@ impl ShellApp<'_> {
         if instance.config.plugins.is_empty() {
             return page.with(self.empty_state(IconName::Apps, t!("no_plugins").into_owned()));
         }
-        for record in &instance.config.plugins {
+        // 可視窓だけ行生成する。行高は題名・補助文の折り返し概算。
+        let text_w = (width - 260.0).max(1.0);
+        let heights: Vec<f32> = instance
+            .config
+            .plugins
+            .iter()
+            .map(|record| {
+                let title_w = super::text_width_estimate(&record.id, 14.0)
+                    + if record.paused { 120.0 } else { 0.0 };
+                let meta_w = super::text_width_estimate(&record.version, 12.0) + 96.0;
+                21.0 + (title_w / text_w).ceil().max(1.0) * 14.0 * 1.4
+                    + (meta_w / text_w).ceil().max(1.0) * 12.0 * 1.4
+            })
+            .collect();
+        let window = row_window(
+            &heights,
+            0.0,
+            EDIT_TOP_ESTIMATE + 40.0,
+            self.scroll.offset[1],
+            self.scroll.viewport[1],
+        );
+        if window.top > 0.0 {
+            page = page.with(View::boxed().height(window.top));
+        }
+        for (record, height) in instance.config.plugins[window.range.clone()]
+            .iter()
+            .zip(&heights[window.range.clone()])
+        {
             let mut title = record.id.clone();
             if record.paused {
                 title.push_str(&format!(" ({})", t!("paused")));
@@ -1934,6 +2301,7 @@ impl ShellApp<'_> {
             );
             page = page.with(
                 View::row()
+                    .height(*height)
                     .pad(0.0, 8.0, 0.0, 8.0)
                     .gap(8.0)
                     .align_center()
@@ -1948,6 +2316,9 @@ impl ShellApp<'_> {
                     .with(pause)
                     .with(remove),
             );
+        }
+        if window.bottom > 0.0 {
+            page = page.with(View::boxed().height(window.bottom));
         }
         page
     }
@@ -1986,8 +2357,11 @@ impl ShellApp<'_> {
                         .with(reload),
                 );
             }
-            Catalog::Ready(packages) => packages.clone(),
+            Catalog::Ready(packages) => Rc::clone(packages),
         };
+        let facets = self.edit.facets();
+        let needle = self.edit.search.input.text.trim().to_lowercase();
+        let cache = self.edit.browse_cache(instance, &needle, width);
 
         let search = self
             .target_widget(
@@ -2001,51 +2375,67 @@ impl ShellApp<'_> {
             IconName::Refresh,
             Command::EditReloadCatalog,
         );
-        let mut page = View::column().gap(12.0).with(
+        let mut page = View::column().gap(BROWSE_GAP).with(
             View::row()
                 .gap(8.0)
                 .align_center()
                 .with(search)
                 .with(refresh),
         );
-        page = page.with(self.filter_bar(width));
-        page = page.with(self.category_bar(&packages, width));
-        page = page.with(self.tag_bar(&packages, width));
-
-        let needle = self.edit.search.input.text.trim().to_lowercase();
-        let mut shown: Vec<&Package> = packages
-            .iter()
-            .filter(|package| !self.edit.hide_deprecated || !package.deprecated)
-            .filter(|package| match self.edit.status_filter {
-                StatusFilter::All => true,
-                StatusFilter::Installed => status_of(instance, package) != Status::NotInstalled,
-                StatusFilter::NotInstalled => status_of(instance, package) == Status::NotInstalled,
-            })
-            .filter(|package| {
-                self.edit
-                    .category
-                    .as_ref()
-                    .is_none_or(|category| package.categories.contains(category))
-            })
-            .filter(|package| self.edit.tags.iter().all(|tag| package.tags.contains(tag)))
-            .filter(|package| matches_query(package, &needle))
-            .collect();
-        sort_packages(&mut shown, self.edit.sort_order, &packages, today());
+        let (filter, filter_h) = self.filter_bar(width);
+        let selected_category: Vec<String> = self.edit.category.iter().cloned().collect();
+        let (categories, categories_h) = self.facet_bar(
+            &facets.categories,
+            false,
+            &selected_category,
+            self.edit.categories_expanded,
+            width,
+        );
+        let selected_tags: Vec<String> = self.edit.tags.iter().cloned().collect();
+        let (tags, tags_h) = self.facet_bar(
+            &facets.tags,
+            true,
+            &selected_tags,
+            self.edit.tags_expanded,
+            width,
+        );
+        page = page.with(filter).with(categories).with(tags);
         page = page.with(body_text(
-            t!("items_count", count = shown.len()).into_owned(),
+            t!("items_count", count = cache.shown.len()).into_owned(),
             13.0,
             400.0,
             palette.sub,
             width,
         ));
-        if shown.is_empty() {
+        if cache.shown.is_empty() {
             return page.with(self.empty_state(IconName::Search, t!("no_match").into_owned()));
         }
-        let total = shown.len();
+        let total = cache.shown.len();
         let limit = self.edit.browse_limit.min(total);
-        let rows: Vec<Package> = shown[..limit].iter().map(|p| (*p).clone()).collect();
-        for package in &rows {
+        // 行列先頭までの概算: 検索行36 + 各バー + 件数行 + 列間隔。
+        let rows_top = EDIT_TOP_ESTIMATE
+            + 36.0
+            + filter_h
+            + categories_h
+            + tags_h
+            + 13.0 * 1.4
+            + BROWSE_GAP * 5.0;
+        let window = row_window(
+            &cache.heights[..limit],
+            BROWSE_GAP,
+            rows_top,
+            self.scroll.offset[1],
+            self.scroll.viewport[1],
+        );
+        if window.top > 0.0 {
+            page = page.with(View::boxed().height(window.top));
+        }
+        for &index in &cache.shown[window.range.clone()] {
+            let package = &packages[index];
             page = page.with(self.package_row(instance, package, width));
+        }
+        if window.bottom > 0.0 {
+            page = page.with(View::boxed().height(window.bottom));
         }
         if limit < total {
             let more = self.icon_button(
@@ -2071,7 +2461,7 @@ impl ShellApp<'_> {
         page
     }
 
-    fn filter_bar(&mut self, width: f32) -> View {
+    fn filter_bar(&mut self, width: f32) -> (View, f32) {
         let status = [
             (StatusFilter::All, t!("status_all").into_owned()),
             (StatusFilter::Installed, t!("status_installed").into_owned()),
@@ -2111,77 +2501,104 @@ impl ShellApp<'_> {
                 self.edit.hide_deprecated_check.view(self.theme, self.scale),
             )
             .height(36.0);
+        let rows = wrapped_buttons(buttons, width);
+        let height = rows.len() as f32 * 36.0 + rows.len() as f32 * 8.0 + 36.0;
         let mut page = View::column().gap(8.0);
-        for row in wrapped_buttons(buttons, width) {
+        for row in rows {
             page = page.with(row);
         }
-        page.with(View::row().align_center().with(check))
+        (page.with(View::row().align_center().with(check)), height)
     }
 
-    fn category_bar(&mut self, packages: &[Package], width: f32) -> View {
-        let mut categories: Vec<&str> = packages
-            .iter()
-            .flat_map(|package| package.categories.iter().map(String::as_str))
-            .collect();
-        categories.sort_unstable();
-        categories.dedup();
-        let mut buttons: Vec<(String, View)> = Vec::new();
-        if !categories.is_empty() {
-            let label = t!("all_categories").into_owned();
-            let button = self.button(
-                label.clone(),
-                Command::EditCategory(None),
-                self.edit.category.is_none(),
-            );
-            buttons.push((label, button));
-            for category in categories {
-                let selected = self.edit.category.as_deref() == Some(category);
-                let button = self.button(
-                    category.to_owned(),
-                    Command::EditCategory(Some(category.to_owned())),
-                    selected,
-                );
-                buttons.push((category.to_owned(), button));
+    /// カテゴリ/タグのボタン列。既定は幅に収まる1行分だけ生成し、
+    /// 選択中のものは折り畳み時も常に出す。全件は展開ボタンで開く。
+    /// 上限は表示幅から導く (根拠の無い件数上限は置かない)。
+    fn facet_bar(
+        &mut self,
+        items: &[String],
+        tag: bool,
+        selected: &[String],
+        expanded: bool,
+        width: f32,
+    ) -> (View, f32) {
+        if items.is_empty() {
+            return (View::column().gap(8.0), 0.0);
+        }
+        let label_of = |item: &str| {
+            if tag {
+                format!("#{item}")
+            } else {
+                item.to_owned()
+            }
+        };
+        let all_label = label_of(&t!("all_categories"));
+        // 展開ボタンの幅を除いた1行分が既定の表示範囲。
+        let fit_width = (width - 48.0).max(0.0);
+        let mut used = super::text_width_estimate(&all_label, 14.0) + 48.0;
+        let mut fits_all = true;
+        let mut visible: Vec<bool> = Vec::with_capacity(items.len());
+        for item in items {
+            let estimate = super::text_width_estimate(&label_of(item), 14.0) + 48.0;
+            // 1行分は先頭からの連続範囲。収まらなくなったら以降は畳む
+            // (選択中だけは常に出す)。
+            let fits = fits_all && used + 8.0 + estimate <= fit_width;
+            if !fits {
+                fits_all = false;
+            }
+            visible.push(expanded || fits || selected.iter().any(|s| s == item));
+            if fits {
+                used += 8.0 + estimate;
             }
         }
-        let mut page = View::column().gap(8.0);
-        for row in wrapped_buttons(buttons, width) {
-            page = page.with(row);
-        }
-        page
-    }
-
-    fn tag_bar(&mut self, packages: &[Package], width: f32) -> View {
-        let mut tags: Vec<&str> = packages
-            .iter()
-            .flat_map(|package| package.tags.iter().map(String::as_str))
-            .collect();
-        tags.sort_unstable();
-        tags.dedup();
         let mut buttons: Vec<(String, View)> = Vec::new();
-        if !tags.is_empty() {
-            let label = format!("#{}", t!("all_categories"));
-            let button = self.button(
-                label.clone(),
-                Command::EditTagsClear,
-                self.edit.tags.is_empty(),
-            );
-            buttons.push((label, button));
-            for tag in tags {
-                let label = format!("#{tag}");
-                let button = self.button(
-                    label.clone(),
-                    Command::EditTag(tag.to_owned()),
-                    self.edit.tags.contains(tag),
-                );
-                buttons.push((label, button));
+        let all_command = if tag {
+            Command::EditTagsClear
+        } else {
+            Command::EditCategory(None)
+        };
+        let button = self.button(all_label.clone(), all_command, selected.is_empty());
+        buttons.push((all_label, button));
+        for (item, show) in items.iter().zip(visible) {
+            if !show {
+                continue;
             }
+            let label = label_of(item);
+            let command = if tag {
+                Command::EditTag(item.clone())
+            } else {
+                Command::EditCategory(Some(item.clone()))
+            };
+            let button = self.button(label.clone(), command, selected.iter().any(|s| s == item));
+            buttons.push((label, button));
         }
+        if !fits_all {
+            let (label, icon) = if expanded {
+                (t!("show_less").into_owned(), IconName::ChevronUp)
+            } else {
+                (t!("show_more").into_owned(), IconName::ChevronDown)
+            };
+            let toggle = self.icon_button(
+                label,
+                icon,
+                if tag {
+                    Command::EditToggleTags
+                } else {
+                    Command::EditToggleCategories
+                },
+            );
+            buttons.push((String::new(), toggle));
+        }
+        let rows = wrapped_buttons(buttons, width);
+        let height = if rows.is_empty() {
+            0.0
+        } else {
+            rows.len() as f32 * 36.0 + (rows.len() - 1) as f32 * 8.0
+        };
         let mut page = View::column().gap(8.0);
-        for row in wrapped_buttons(buttons, width) {
+        for row in rows {
             page = page.with(row);
         }
-        page
+        (page, height)
     }
 
     fn package_action(&mut self, package: &Package, status: Status) -> View {
@@ -2214,21 +2631,16 @@ impl ShellApp<'_> {
     fn package_row(&mut self, instance: &Instance, package: &Package, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
         let status = status_of(instance, package);
-        let mut title = format!(
-            "{}  {}",
-            package.name,
-            t!("by_author", author = package.author)
-        );
-        if package.deprecated {
-            title.push_str(&format!("  ({})", t!("deprecated")));
-        }
-        if let Some(commons_id) = &package.niconi_commons_id {
-            title.push_str(&format!("  {commons_id}"));
-        }
         let mut info = View::column()
             .grow(1.0)
             .gap(2.0)
-            .with(body_text(title, 15.0, 600.0, palette.text, width - 300.0))
+            .with(body_text(
+                package_title(package),
+                15.0,
+                600.0,
+                palette.text,
+                width - 300.0,
+            ))
             .with(body_text(
                 truncated(&package.summary),
                 12.0,
@@ -2237,14 +2649,13 @@ impl ShellApp<'_> {
                 width - 300.0,
             ));
         if !package.tags.is_empty() {
-            let tags = package
-                .tags
-                .iter()
-                .take(3)
-                .map(|tag| format!("#{tag}"))
-                .collect::<Vec<_>>()
-                .join(" ");
-            info = info.with(body_text(tags, 11.0, 400.0, palette.sub, width - 300.0));
+            info = info.with(body_text(
+                package_tags_line(package),
+                11.0,
+                400.0,
+                palette.sub,
+                width - 300.0,
+            ));
         }
         let platform = platform_line(package);
         if !platform.is_empty() {
@@ -2257,6 +2668,7 @@ impl ShellApp<'_> {
         );
         let action = self.package_action(package, status);
         View::row()
+            .height(package_row_height(package, width))
             .pad(0.0, 8.0, 0.0, 8.0)
             .gap(8.0)
             .align_center()
@@ -2275,14 +2687,8 @@ impl ShellApp<'_> {
 
     fn commons_view(&mut self, instance: &Instance, width: f32) -> View {
         let palette = self.theme.palette(self.scale);
-        let mut items: Vec<(String, String, String)> = Vec::new();
-        for record in &instance.config.plugins {
-            if let Some(pkg) = self.edit.package(&record.id)
-                && let Some(commons_id) = &pkg.niconi_commons_id
-            {
-                items.push((record.id.clone(), pkg.name.clone(), commons_id.clone()));
-            }
-        }
+        let cache = self.edit.commons_cache(instance);
+        let items = &cache.items;
         let guide = self.icon_button(
             t!("commons_guide").into_owned(),
             IconName::HelpCircle,
@@ -2314,8 +2720,33 @@ impl ShellApp<'_> {
             Tab::Commons.label(),
             vec![select_all, deselect_all, guide, copy_all],
         ));
-        self.edit.commons_ids = items.iter().map(|(_, _, id)| id.clone()).collect();
-        for (plugin_id, name, commons_id) in &items {
+        // 可視窓だけ行生成する。チェック欄の番号は生成した行の順に対応させる。
+        let text_w = (width - 380.0).max(1.0);
+        let heights: Vec<f32> = items
+            .iter()
+            .map(|(plugin_id, name, _)| {
+                21.0 + text_lines(name, 14.0, text_w) * 14.0 * 1.4
+                    + text_lines(plugin_id, 12.0, text_w) * 12.0 * 1.4
+            })
+            .collect();
+        let window = row_window(
+            &heights,
+            0.0,
+            EDIT_TOP_ESTIMATE + 40.0,
+            self.scroll.offset[1],
+            self.scroll.viewport[1],
+        );
+        if window.top > 0.0 {
+            page = page.with(View::boxed().height(window.top));
+        }
+        self.edit.commons_ids = items[window.range.clone()]
+            .iter()
+            .map(|(_, _, id)| id.clone())
+            .collect();
+        for ((plugin_id, name, commons_id), height) in items[window.range.clone()]
+            .iter()
+            .zip(&heights[window.range.clone()])
+        {
             let selected = self.edit.selected_commons.contains(commons_id);
             let (index, check) = self
                 .edit
@@ -2339,6 +2770,7 @@ impl ShellApp<'_> {
             );
             page = page.with(
                 View::row()
+                    .height(*height)
                     .pad(0.0, 8.0, 0.0, 8.0)
                     .gap(8.0)
                     .align_center()
@@ -2366,6 +2798,9 @@ impl ShellApp<'_> {
                     .with(copy)
                     .with(open),
             );
+        }
+        if window.bottom > 0.0 {
+            page = page.with(View::boxed().height(window.bottom));
         }
         page
     }
@@ -2922,6 +3357,30 @@ impl ShellApp<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_window_covers_visible_rows_with_spacers() {
+        let heights = vec![100.0; 100];
+        // 行列先頭400、表示高800、スクロール2400: 可視は行20..28。
+        let window = row_window(&heights, 0.0, 400.0, 2400.0, 800.0);
+        assert!(window.range.start <= 20 && window.range.end >= 28);
+        // 前後1画面分を加えても全件生成にはならない。
+        assert!(window.range.len() <= 28);
+        assert_eq!(window.top, window.range.start as f32 * 100.0);
+        assert_eq!(window.bottom, (100 - window.range.end) as f32 * 100.0);
+        // 先頭では先頭から、末尾では末尾まで生成する。
+        assert_eq!(row_window(&heights, 0.0, 400.0, 0.0, 800.0).range.start, 0);
+        assert_eq!(
+            row_window(&heights, 0.0, 400.0, 10_400.0, 800.0).range.end,
+            100
+        );
+        // 表示高が不明な初回は先頭ページ分だけ。
+        assert_eq!(row_window(&heights, 0.0, 400.0, 0.0, 0.0).range, 0..100);
+        assert_eq!(
+            row_window(&vec![100.0; 300], 0.0, 400.0, 0.0, 0.0).range,
+            0..PAGE_SIZE
+        );
+    }
 
     #[test]
     fn changelog_range_keeps_newer_sections() {
